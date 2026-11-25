@@ -1,0 +1,134 @@
+// Shapes the UI works with, built from GitHub API responses (see sync.ts).
+
+export type Status = 'todo' | 'refinement' | 'in-progress' | 'review' | 'testing' | 'done'
+export type ActiveStatus = Extract<Status, 'refinement' | 'in-progress' | 'review' | 'testing'>
+export type Agent = 'coder' | 'reviewer' | 'tester'
+export type Cost = 'low' | 'medium' | 'high'
+/** `other`: an issue not written with one of Squadron's issue forms (edited as free text). */
+export type TemplateId = 'feature' | 'technical' | 'bug' | 'other'
+
+export interface Model {
+  id: string
+  cost: Cost
+}
+
+export interface TemplateField {
+  id: string
+  label: string
+  description: string
+  placeholder?: string
+  required: boolean
+}
+
+export interface IssueTemplate {
+  id: TemplateId
+  name: string
+  description: string
+  titlePrefix: string
+  fields: TemplateField[]
+}
+
+export type EntryKind =
+  | 'human' // a person's comment
+  | 'requirements' // ## Squadron requirements check
+  | 'review' // ## Squadron automated review
+  | 'tester-pass' // Squadron tester passed on commit <sha>
+  | 'tester-fail' // Squadron tester failed
+  | 'queued' // <!-- squadron-queued -->
+  | 'failure' // a failed Squadron run
+  | 'squadron' // another Squadron notice
+  | 'event' // a label or state change (not a comment)
+
+export interface TimelineEntry {
+  id: number
+  kind: EntryKind
+  at: number
+  body: string
+  /** Comment posted on the issue's pull request rather than on the issue. */
+  onPullRequest?: number
+  url?: string
+  /** Written offline (or not sent yet): waiting in the pending changes. */
+  pending?: boolean
+}
+
+export interface PullRequest {
+  number: number
+  branch: string
+  state: 'open' | 'merged' | 'closed'
+  agent: Agent | null
+  headSha: string
+  url: string
+}
+
+export interface Run {
+  id: number
+  name: string
+  status: string
+  conclusion: string | null
+  at: number
+  durationSec: number
+  url: string
+}
+
+export interface Issue {
+  number: number
+  title: string
+  body: string
+  template: TemplateId | null
+  state: 'open' | 'closed'
+  status: Status | null
+  skipCheck: boolean
+  model: string | null
+  /** Labels other than status and known directives, kept as they are. */
+  otherLabels: string[]
+  createdAt: number
+  updatedAt: number
+  url: string
+  pr: PullRequest | null
+  timeline: TimelineEntry[]
+  runs: Run[]
+  /** Changed offline (or not sent yet): some changes wait in the pending changes. */
+  pending?: boolean
+}
+
+/** A commit on the default branch. */
+export interface Commit {
+  sha: string
+  /** First line of the message. */
+  title: string
+  at: number
+  url: string
+  /**
+   * Set when the commit integrates an issue through Squadron (the squash merge of its
+   * `squadron/issue-<n>` pull request). Such commits show no person.
+   */
+  squadron: { issue: number; pullRequest: number } | null
+  /** Who made the commit; null for Squadron commits. */
+  author: { name: string; login: string | null; avatar: string | null } | null
+}
+
+export interface Doc {
+  /** Path in the repository, always under docs/. */
+  path: string
+  content: string
+}
+
+export interface Project {
+  id: string
+  owner: string
+  name: string
+  /** Never displayed. Stored in this browser only (see store.ts). */
+  token: string
+  /** Kept in localStorage across browser sessions, instead of this tab's sessionStorage. */
+  remember: boolean
+  defaultBranch: string
+  url: string
+  models: Model[]
+  issues: Issue[]
+  /** Latest commits on the default branch, newest first. */
+  commits: Commit[]
+  docs: Doc[]
+  /** Squadron Setup has not run: the status:todo label is missing. */
+  setupMissing: boolean
+  sync: { state: 'loading' | 'ready' | 'error'; error: string | null; at: number | null }
+}

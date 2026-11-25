@@ -1,0 +1,46 @@
+{
+  "name": "squadron-vibe",
+  "productName": "Squadron Vibe",
+  "description": "Manage the issues of Squadron repositories.",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "main": "electron/main.cjs",
+  "scripts": {
+    "dev": "vite",
+    "build": "vue-tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "app": "npm run build && electron .",
+    "dist:win": "npm run build && electron-builder --win portable --publish never"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-vue": "^5.2.4",
+    "electron": "^45.5.0",
+    "electron-builder": "^26.18.0",
+    "typescript": "~5.8.3",
+    "vite": "^6.3.5",
+    "vue": "^3.5.13",
+    "vue-tsc": "^2.2.10"
+  },
+  "build": {
+    "appId": "dev.squadron.vibe",
+    "productName": "Squadron Vibe",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "electron/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        "portable"
+      ],
+      "icon": "electron/icon.png"
+    },
+    "portable": {
+      "artifactName": "Squadron-Vibe.exe"
+    }
+  }
+}

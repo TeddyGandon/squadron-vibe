@@ -1,0 +1,67 @@
+# Squadron Vibe
+
+A Vue 3 app to manage the issues of repositories that use Squadron. It talks to the GitHub API directly from the browser with a token you provide: there is no server, and it never pushes code.
+
+```sh
+npm install
+npm run dev      # http://localhost:5173
+npm run build    # type-check and build to dist/
+```
+
+## Connecting a repository
+
+With no repository set up, the app opens on an onboarding screen. Add a repository with:
+
+- **Repository**: `owner/name` or its GitHub URL. It must use Squadron, and **Squadron Setup** must have run (it creates the `status:*` labels).
+- **GitHub token**: your own [fine-grained token](https://github.com/settings/personal-access-tokens/new) for that repository, never `SQUADRON_GITHUB_TOKEN` (Squadron trusts that token's comments, for example to merge). Permissions:
+  - Issues: read and write
+  - Pull requests: read
+  - Contents: read (read-only, so the app cannot push code)
+  - Actions: read (optional, for the Runs tab)
+  - Metadata: read
+
+The token is checked against the repository before it is added. It is kept in this tab's `sessionStorage`, or in `localStorage` with **Remember on this device**, and only sent to `api.github.com`. Next to the repository picker, the key button replaces the repository's token (checked against the repository first; the current token is never shown, and an expired or revoked token can also be replaced from the load error screen), and the **−** removes the repository from the app; nothing changes on GitHub.
+
+Labels you add with your own token trigger workflows, so queueing an issue here starts Squadron's claim exactly like adding `status:todo` on github.com.
+
+## What it shows
+
+- **Board**: one column per Squadron status (`status:todo` → `refinement` → `in-progress` → `review` → `testing` → `done`), plus a backlog of open issues with no status. The columns after the queue start folded; click a column to fold or unfold it (remembered in this browser). The issue holding the pipeline has an animated border; queued issues show their position in Squadron's queue (oldest first). The Backlog column can be reordered by drag and drop (or the arrow buttons on each card): the order is kept in this browser only and changes nothing on GitHub. Issues new to the backlog go last; **Reset order** goes back to most recently updated first.
+- **Pipeline strip**: the issue holding the pipeline, the queue in start order, and how many issues need a person (requirements answers or a retry).
+- **Issue overview** (read-only): labels, actions (queue, remove from queue, re-apply the label a failure comment names, close or reopen the issue), Squadron's comments from the issue and its pull request (requirements check, reviews, tester results, failures, queue notices; latest first), directives, the `squadron/issue-<n>` pull request, the issue body, the activity timeline (comments and label events). The app shows no person (no assignee, author, or actor) except the author of commits not made by Squadron in the Timeline, and the workflow runs on the pull request branch. **Edit** opens the editor.
+- **Issue editor** (full screen): the same form for new issues and edits, built from Squadron's Feature, Technical task, and Bug report forms; an issue not written with one of them is edited as free text. The form is on the left. On the right, Squadron's comments on the issue and its pull request are on top (newest first, when editing), and the repository's docs below; on a phone they become Form, Squadron, and Docs tabs. **Reference** in the docs panel adds a link to the open page in the field edited last. `Ctrl+Enter` saves, `Esc` cancels.
+- **Locked issues**: only backlog issues (no Squadron status) can be edited. Once an issue is queued (`status:todo`), worked on by an agent (`refinement`, `in-progress`, `review`, `testing`), or done, its body, title, and directives are frozen, because they are what the agents read; remove a queued issue from the queue to edit it. An issue sent back by the requirements check, or whose coder run failed before opening a pull request, loses its status and can be edited again. Closing is only refused while an agent works on the issue. The app never closes pull requests.
+- **Timeline**: the latest 300 commits on the default branch, grouped by day. A commit that integrates an issue through Squadron (the squash merge of its `squadron/issue-<n>` pull request) is shown as that issue, with its pull request and no person; clicking it opens the issue. Other commits show who made them. Filter by All, Squadron, or Other commits.
+- **Docs**: the Markdown files under the repository's `docs/` folder on the default branch, with a page tree, links between pages, and a full-text search (case and accent insensitive; every word must match).
+- **Directives**: the model list comes from the repository's `.github/squadron-models.txt`.
+
+## Labels
+
+The app only shows Squadron's labels, by name: `status:todo` is **Queued**, `status:refinement` **Refinement**, `status:in-progress` **In Progress**, `status:review` **Review**, `status:testing` **Testing**, `status:done` **Done**, `agent:*` **Coder** / **Reviewer** / **Tester**, `directive:skip-requirements-check` **Skip requirements check**, and `directive:use-model-<model>-cost-<tier>` the model's readable name and cost (for example **Claude Sonnet 5 · high cost**). Hovering a label shows its GitHub name. Other labels are not shown.
+
+## Options
+
+The gear button (top bar, or top right of the onboarding screen) opens the options:
+
+- **Theme**: Squadron (default) or Dracula, remembered in this browser. Dracula is a darker take on the Dracula palette, and flat: no background art, gradients, glows, shadows, or blur. Themes only redefine the CSS variables in `src/styles.css`.
+- **Reset Squadron Vibe**: after a confirmation, forgets everything the app stored in this browser (repositories and tokens, theme, folded columns, backlog order, timeline filter) and restarts on the onboarding screen. Nothing changes on GitHub.
+
+The board refreshes every 30 seconds while the tab is visible (conditional requests, so unchanged data does not count against the rate limit). The sync button in the top bar shows the last refresh and reloads everything, docs included.
+
+Deep links: `?project=owner/name&issue=42`, `&edit=42` opens the editor, `&new` the new issue form, `&add-repo` the add repository form, and `&view=docs&doc=docs/page.md&q=words` the docs with a page and a search, and `&view=timeline` the timeline. Keyboard: `n` opens the new issue form, `Esc` closes the overview.
+
+## Limits
+
+- A sync reads the 500 most recently updated issues, 300 pull requests, 500 comments, 300 label events, 100 workflow runs, and 300 commits, and up to 150 docs pages.
+- Issue forms are Squadron's built-in forms; changes to `.github/ISSUE_TEMPLATE` in a repository are not read.
+
+## Structure
+
+- `src/github.ts`: the GitHub REST client (token, pagination, ETags, readable errors).
+- `src/sync.ts`: loads a repository and turns API responses into the board's data (statuses, directives, pull requests by branch, Squadron comments by prefix, events, runs, docs, models).
+- `src/store.ts`: app state, stored repositories, periodic refresh, and every action performed with the API.
+- `src/data/templates.ts`: the issue forms, the body builder, and the parser that reads a body back into form values.
+- `src/data/docs.ts`: docs page titles.
+- `src/utils.ts`: Markdown rendering, documentation search and highlighting, status helpers.
+- `src/components/`: `OnboardingView`, `AddRepoForm`, `AddRepoDialog`, `TokenDialog`, `TopBar`, `PipelineStrip`, `BoardView`, `IssueCard`, `IssueDrawer` (overview), `IssueEditor`, `SquadronComment`, `DocsView`, `DocsPanel`, `TimelineView`, `OptionsDialog`.
+- `src/styles.css`: design tokens and shared components from the Squadron landing page.
