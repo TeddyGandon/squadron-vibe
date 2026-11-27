@@ -64,6 +64,9 @@ export const saveCache = (data: CachedProject) =>
 
 export const deleteCache = (id: string) => run('readwrite', (s) => s.delete(id))
 
+/** Every cached repository (export). */
+export const loadAllCache = () => run<CachedProject[]>('readonly', (s) => s.getAll()).then((r) => r ?? [])
+
 /** Deletes the whole cache (reset). */
 export async function clearCache(): Promise<void> {
   const db = await open()

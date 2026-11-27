@@ -1,10 +1,60 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
+import { createBackup, downloadBackup, readBackup, restoreBackup, type Backup } from '../backup'
 import { pending, resetEverything, state, type Theme } from '../store'
 
 const dialog = ref<HTMLDialogElement>()
 const confirming = ref(false)
 onMounted(() => dialog.value?.showModal())
+
+// ---------- backup ----------
+const includeTokens = ref(false)
+const exporting = ref(false)
+const fileInput = ref<HTMLInputElement>()
+const incoming = ref<Backup | null>(null)
+const backupError = ref('')
+const restoring = ref(false)
+
+async function exportData() {
+  exporting.value = true
+  backupError.value = ''
+  try {
+    downloadBackup(await createBackup(includeTokens.value))
+  } catch (error) {
+    backupError.value = error instanceof Error ? error.message : String(error)
+  } finally {
+    exporting.value = false
+  }
+}
+
+async function pickFile(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = '' // picking the same file again still triggers a change
+  if (!file) return
+  backupError.value = ''
+  incoming.value = null
+  try {
+    incoming.value = await readBackup(file)
+  } catch (error) {
+    backupError.value = error instanceof Error ? error.message : String(error)
+  }
+}
+
+const pendingCount = (backup: Backup) => {
+  try {
+    const outbox = JSON.parse(backup.settings['squadron-ide:pending-changes'] ?? '{}') as Record<string, unknown[]>
+    return Object.values(outbox).reduce((total, changes) => total + (Array.isArray(changes) ? changes.length : 0), 0)
+  } catch {
+    return 0
+  }
+}
+
+async function importData() {
+  if (!incoming.value) return
+  restoring.value = true
+  await restoreBackup(incoming.value)
+}
 
 function close() {
   state.options = false
@@ -92,6 +142,59 @@ const THEMES: { id: Theme; name: string; description: string; colors: { bg: stri
           </label>
         </section>
 
+        <section aria-labelledby="backup-title">
+          <h3 id="backup-title" class="section__title">Backup</h3>
+          <p class="section__hint">
+            Export everything this app keeps in this browser to a file: repositories, cached data, pending changes, and
+            preferences. Import a backup to restore it here or on another computer.
+          </p>
+
+          <div class="backup">
+            <label class="switch">
+              <input v-model="includeTokens" type="checkbox" />
+              <span class="switch__track" />
+              <span>
+                <b>Include tokens</b>
+                <span class="hint">
+                  {{ includeTokens
+                    ? 'The file will contain your GitHub tokens in plain text: anyone who gets it can use them. Keep it private.'
+                    : 'Without tokens, imported repositories must be added again with a token (their cached data is kept).' }}
+                </span>
+              </span>
+            </label>
+            <div class="backup__actions">
+              <button class="button button--sky" type="button" :disabled="exporting" @click="exportData">
+                {{ exporting ? 'Exporting…' : 'Export data' }}
+              </button>
+              <button class="button" type="button" :disabled="restoring" @click="fileInput?.click()">Import data…</button>
+              <input ref="fileInput" class="visually-hidden" type="file" accept=".json,application/json" @change="pickFile" />
+            </div>
+
+            <p v-if="backupError" class="failure" role="alert">{{ backupError }}</p>
+
+            <div v-if="incoming" class="confirm confirm--import" role="alert">
+              <p><b>Import this backup?</b> It replaces all the data of this app in this browser, then the app restarts.</p>
+              <ul>
+                <li>Exported {{ new Date(incoming.exportedAt).toLocaleString() }}</li>
+                <li>
+                  {{ incoming.repositories.length }} {{ incoming.repositories.length === 1 ? 'repository' : 'repositories' }}:
+                  {{ incoming.repositories.map((r) => `${r.owner}/${r.name}`).join(', ') || 'none' }}
+                </li>
+                <li v-if="incoming.repositories.some((r) => !r.token)">
+                  Without a token, so to add again: {{ incoming.repositories.filter((r) => !r.token).map((r) => `${r.owner}/${r.name}`).join(', ') }}
+                </li>
+                <li>{{ incoming.cache.length }} cached {{ incoming.cache.length === 1 ? 'repository' : 'repositories' }} · {{ pendingCount(incoming) }} pending change(s)</li>
+              </ul>
+              <div class="confirm__actions">
+                <button class="button button--ghost" type="button" :disabled="restoring" @click="incoming = null">Cancel</button>
+                <button class="button button--primary" type="button" :disabled="restoring" @click="importData">
+                  {{ restoring ? 'Importing…' : 'Replace my data' }}
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
+
         <section class="danger" aria-labelledby="reset-title">
           <h3 id="reset-title" class="section__title">Reset Squadron Vibe</h3>
           <p class="section__hint">
@@ -154,6 +257,12 @@ const THEMES: { id: Theme; name: string; description: string; colors: { bg: stri
 .preview__swatches { display: flex; gap: 4px; }
 .preview__swatches span { flex: 1; height: 6px; border-radius: 3px; }
 
+.backup { display: grid; gap: 0.8rem; }
+.backup__actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.failure { margin: 0; padding: 0.6rem 0.85rem; border-radius: 12px; border: 1px solid color-mix(in srgb, var(--rose) 45%, transparent); background: color-mix(in srgb, var(--rose) 8%, transparent); color: var(--rose); font-size: 0.84rem; }
+.confirm--import { border-color: color-mix(in srgb, var(--sky) 45%, transparent); background: color-mix(in srgb, var(--sky) 6%, transparent); }
+.confirm--import ul { margin: 0; padding-left: 1.1rem; font-size: 0.82rem; color: var(--muted); display: grid; gap: 0.2rem; overflow-wrap: anywhere; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 .danger { padding: 1rem 1.1rem 1.1rem; border-radius: var(--radius); border: 1px solid color-mix(in srgb, var(--rose) 40%, transparent); background: color-mix(in srgb, var(--rose) 5%, transparent); }
 .danger .section__title { color: var(--rose); }
 .confirm { display: grid; gap: 0.7rem; padding: 0.8rem 0.9rem; border-radius: 12px; border: 1px solid color-mix(in srgb, var(--rose) 50%, transparent); background: color-mix(in srgb, var(--rose) 8%, transparent); }

@@ -5,6 +5,7 @@ import { createIssue, holder, isLocked, issueRef, offline, project, state, updat
 import type { Issue, TemplateId } from '../types'
 import { labelText, labelTone, lastBotComment, modelText, renderMarkdown } from '../utils'
 import DocsPanel from './DocsPanel.vue'
+import IssuesPanel from './IssuesPanel.vue'
 import SquadronComment from './SquadronComment.vue'
 
 const props = defineProps<{ mode: 'new' | 'edit'; issue?: Issue | null }>()
@@ -19,7 +20,7 @@ const form = reactive({
   template: startTemplate as TemplateId,
   title: props.issue?.title ?? startTemplateDef.titlePrefix,
   values: props.issue ? parseBody(startTemplateDef, props.issue.body) : ({} as Record<string, string>),
-  queue: true,
+  queue: false,
   skipCheck: props.issue?.skipCheck ?? false,
   model: props.issue?.model ?? '',
 })
@@ -29,6 +30,8 @@ const dirty = computed(() => JSON.stringify(form) !== initial)
 const tried = ref(false)
 const preview = ref(false)
 const pane = ref<'form' | 'squadron' | 'docs'>('form')
+/** The documentation column shows the repository's issues instead of /docs. */
+const showIssues = ref(false)
 const lastField = ref<string | null>(null)
 const flash = ref<string | null>(null)
 const titleInput = ref<HTMLInputElement>()
@@ -265,8 +268,17 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
         </section>
 
         <aside class="editor__docs" aria-label="Documentation">
-          <p class="kicker side__head" style="--accent: var(--mint)">Documentation · /docs</p>
-          <DocsPanel layout="stacked" can-reference @reference="reference" />
+          <div class="side__head side__head--row">
+            <p class="kicker" :style="{ '--accent': showIssues ? 'var(--sky)' : 'var(--mint)' }">
+              {{ showIssues ? 'Issues' : 'Documentation · /docs' }}
+            </p>
+            <nav class="views" aria-label="Show in this column">
+              <button type="button" :aria-pressed="showIssues" @click="showIssues = true">Issues</button>
+              <button type="button" :aria-pressed="!showIssues" @click="showIssues = false">Docs</button>
+            </nav>
+          </div>
+          <IssuesPanel v-show="showIssues" :exclude="editing ? issue!.number : null" />
+          <DocsPanel v-show="!showIssues" layout="stacked" can-reference @reference="reference" />
         </aside>
       </div>
     </div>
@@ -331,7 +343,13 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 .editor__squadron { border-bottom: 1px solid var(--line); }
 .side__head { flex: none; display: grid; gap: 0.2rem; margin: 0; }
 .squadron-list { flex: 1; min-height: 0; overflow-y: auto; display: grid; align-content: start; gap: 0.6rem; padding-right: 0.2rem; }
-.editor__docs > :last-child { flex: 1; min-height: 0; }
+.editor__docs > :not(.side__head) { flex: 1; min-height: 0; }
+.side__head--row { display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; }
+/* Same Issues / Docs control as the top bar. */
+.views { display: inline-flex; gap: 0.2rem; padding: 0.2rem; border-radius: 999px; border: 1px solid var(--line); background: color-mix(in srgb, var(--well) 45%, transparent); flex: none; }
+.views button { padding: 0.35rem 0.95rem; border: none; border-radius: 999px; background: none; color: var(--muted); font-weight: 700; font-size: 0.84rem; cursor: pointer; transition: background 200ms var(--easing), color 200ms var(--easing); }
+.views button:hover { color: var(--strong); }
+.views button[aria-pressed='true'] { background: color-mix(in srgb, var(--sky) 16%, transparent); color: var(--strong); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sky) 40%, transparent); }
 
 .templates { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.6rem; border: none; margin: 0; padding: 0; }
 .template {
