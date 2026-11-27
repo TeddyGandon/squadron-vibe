@@ -369,6 +369,8 @@ const removeLabel = (c: Client, base: string, number: number, label: string) =>
 
 let nextChangeId = Date.now()
 const flushing = new Set<string>()
+/** GitHub number of each issue creation sent, by change id (read back by `createIssue`). */
+const createdNumbers = new Map<number, number>()
 
 function enqueue(p: Project, change: PendingChange) {
   state.outbox[p.id] = [...(state.outbox[p.id] ?? []), change]
@@ -402,6 +404,7 @@ async function flush(p: Project): Promise<void> {
         if (change.kind === 'create') {
           const created = await c.send<{ number: number }>('POST', `${base}/issues`, { title: change.title, body: change.body, labels: change.labels })
           numbers.set(change.number, created.number)
+          createdNumbers.set(change.id, created.number)
           if (state.selected === change.number) state.selected = created.number
         } else if (change.kind === 'update') {
           const status = await remoteStatus(c, base, number)
@@ -685,12 +688,16 @@ export async function createIssue(input: {
   if (model) labels.push(model)
   const temp = Math.min(0, ...p.issues.map((i) => i.number)) - 1
   const body = buildBody(templateById(input.template), input.values)
-  const ok = await change(p, { id: nextChangeId++, kind: 'create', number: temp, title: input.title, body, labels })
-  if (!ok) return null
-  // Once sent, the issue has its GitHub number (the newest issue with this title).
-  if (temp < 0 && !(state.outbox[p.id] ?? []).some((c) => c.number === temp)) {
-    const created = p.issues.filter((i) => i.number > 0 && i.title === input.title).sort((a, b) => b.number - a.number)[0]
-    return created?.number ?? null
+  const id = nextChangeId++
+  const ok = await change(p, { id, kind: 'create', number: temp, title: input.title, body, labels })
+  // Once sent, the issue has the number GitHub gave it (even if the sync that followed missed it).
+  const sent = createdNumbers.get(id)
+  if (sent !== undefined) {
+    createdNumbers.delete(id)
+    return sent
   }
-  return temp
+  if (!ok) return null
+  // Still waiting to be sent (offline, connection lost, or another sync is sending it).
+  if ((state.outbox[p.id] ?? []).some((c) => c.id === id)) return temp
+  return null
 }
