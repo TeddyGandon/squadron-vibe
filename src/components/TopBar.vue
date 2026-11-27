@@ -100,7 +100,6 @@ function remove() {
 .brand { display: inline-flex; align-items: center; gap: 0.55rem; color: var(--strong); font-weight: 900; letter-spacing: 0.32em; font-size: 0.82rem; flex: none; }
 .brand:hover { color: var(--strong); }
 .brand img { filter: drop-shadow(0 0 10px color-mix(in srgb, var(--sky) 60%, transparent)); }
-.brand__name { letter-spacing: 0.2em; }
 
 .project, .search {
   display: inline-flex;
