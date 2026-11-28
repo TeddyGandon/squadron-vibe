@@ -3,7 +3,7 @@
 // board shows the cache at once on start and when offline; every sync replaces it. Tokens are
 // never cached here (see store.ts).
 
-import type { Commit, Doc, Issue, Model } from './types'
+import type { Commit, Doc, Issue, Model, PartSync } from './types'
 
 export interface CachedProject {
   id: string
@@ -15,6 +15,9 @@ export interface CachedProject {
   issues: Issue[]
   commits: Commit[]
   docs: Doc[]
+  /** Absent in caches written before docs and commits were loaded on their own screen. */
+  docsSync?: PartSync
+  commitsSync?: PartSync
 }
 
 /** Named with the app's storage prefix, so the reset finds it. */

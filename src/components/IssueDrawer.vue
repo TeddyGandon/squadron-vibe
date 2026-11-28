@@ -199,6 +199,12 @@ function runTone(conclusion: string | null) {
           </dl>
         </section>
 
+        <section class="panel">
+          <p class="kicker">Issue body</p>
+          <div v-if="issue.body" class="markdown" v-html="renderMarkdown(issue.body)" />
+          <p v-else class="muted small">No description.</p>
+        </section>
+
         <section v-if="issue.pr" class="panel">
           <p class="kicker" style="--accent: var(--violet)">Pull request</p>
           <div class="pr">
@@ -210,12 +216,6 @@ function runTone(conclusion: string | null) {
             <div><dt>Head</dt><dd class="mono">{{ issue.pr.headSha.slice(0, 7) }}</dd></div>
             <div><dt>Agent</dt><dd><span v-if="issue.pr.agent" class="label tone-agent">{{ labelText(`agent:${issue.pr.agent}`) }}</span><span v-else class="muted">none</span></dd></div>
           </dl>
-        </section>
-
-        <section class="panel">
-          <p class="kicker">Issue body</p>
-          <div v-if="issue.body" class="markdown" v-html="renderMarkdown(issue.body)" />
-          <p v-else class="muted small">No description.</p>
         </section>
       </template>
 

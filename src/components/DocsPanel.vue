@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
 import { docTitle } from '../data/docs'
-import { docs, project } from '../store'
+import { docs, isLoading, project } from '../store'
 import { highlightHtml, renderMarkdown, resolveDocPath, searchDocs, searchTerms } from '../utils'
 
 const props = withDefaults(
@@ -110,7 +110,8 @@ const showReader = computed(() => props.layout === 'split' || !!openDoc.value)
         <input v-model="query" type="search" placeholder="Search the docs" :disabled="!docs.length" />
       </label>
 
-      <p v-if="!docs.length" class="empty">
+      <p v-if="!docs.length && isLoading('docs')" class="empty">Loading the docs…</p>
+      <p v-else-if="!docs.length" class="empty">
         No <code>/docs</code> folder in <b>{{ project.owner }}/{{ project.name }}</b>. Add Markdown files under
         <code>docs/</code> to see them here.
       </p>

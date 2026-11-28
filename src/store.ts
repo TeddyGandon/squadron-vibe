@@ -2,7 +2,7 @@ import { computed, reactive, watch } from 'vue'
 import { clearCache, deleteCache, loadCache, saveCache } from './cache'
 import { buildBody, templateById, templateFromTitle } from './data/templates'
 import { GitHubError, createClient, repoPath, type Client } from './github'
-import { fetchRepo, syncProject } from './sync'
+import { fetchRepo, syncDocs, syncProject, syncTimeline } from './sync'
 import type { ActiveStatus, Issue, Project, Status, TemplateId } from './types'
 import { isSquadronLabel } from './utils'
 
@@ -16,7 +16,6 @@ import { isSquadronLabel } from './utils'
 // other pipeline actions need a connection.
 
 export const ACTIVE: ActiveStatus[] = ['refinement', 'in-progress', 'review', 'testing']
-const REFRESH_MS = 30_000
 
 // ---------- persistence: tokens stay in this browser ----------
 
@@ -74,6 +73,8 @@ function newProject(saved: SavedRepo): Project {
     issues: [],
     commits: [],
     docs: [],
+    docsSync: { head: null, checkedAt: null },
+    commitsSync: { head: null, checkedAt: null },
     setupMissing: false,
     sync: { state: 'loading', error: null, at: null },
   }
@@ -140,7 +141,10 @@ export const state = reactive({
   editingToken: false,
   /** A message for the user, e.g. a failed GitHub call. */
   notice: null as null | { tone: 'error' | 'info'; text: string },
-  refreshing: false,
+  /** Syncs of the current repository the user is waiting for (shown as "Syncing…"). */
+  userSyncs: 0,
+  /** Parts being loaded, as `<repository id>:<issues|docs|timeline>`. */
+  loading: new Set<string>(),
 })
 
 /** Nothing can reach GitHub: by choice, or because the connection is lost. */
@@ -171,8 +175,9 @@ watch(
   () => state.workOffline,
   (value) => {
     writeFlag(WORK_OFFLINE_KEY, value)
-    // Back online by choice: send the pending changes and sync.
-    if (!value && project.value) void refresh(project.value)
+    // Back online by choice: send the pending changes and sync (which restarts polling).
+    if (!value && project.value) void refreshScreen(project.value)
+    else schedulePoll()
   },
 )
 
@@ -296,6 +301,8 @@ function cacheProject(p: Project) {
     issues: p.issues,
     commits: p.commits,
     docs: p.docs,
+    docsSync: p.docsSync,
+    commitsSync: p.commitsSync,
   })
 }
 
@@ -311,38 +318,186 @@ async function restoreCache(p: Project) {
     issues: cached.issues,
     commits: cached.commits,
     docs: cached.docs,
+    docsSync: cached.docsSync ?? { head: null, checkedAt: null },
+    commitsSync: cached.commitsSync ?? { head: null, checkedAt: null },
   })
   p.sync = { state: 'ready', error: null, at: cached.at }
 }
 
+// ---------- sync strategy ----------
+//
+// 1. Cache first: every screen shows the cached data at once; a spinner only appears when there is
+//    nothing to show yet. Syncs run in the background and replace the data when they answer.
+// 2. Issues are the live part: polled while the tab is visible, faster while the pipeline works
+//    (an agent holds an issue, issues are queued, or changes are waiting to be sent), slower when
+//    idle, and backing off while GitHub cannot be reached. Hidden tabs do not poll.
+// 3. Docs and commits only change when the default branch moves. They load on their screen (and
+//    docs when the issue form opens), after a cheap head check: nothing is downloaded while the
+//    head is the same, and unchanged doc pages are never downloaded again.
+// 4. One sync per part and repository at a time. A change (save, comment, close, queue...) waits
+//    for a sync that started after it, so the screen shows GitHub's answer to it; background
+//    requests made during a sync just share it.
+// 5. Intent prefetch: pointing at Docs, Timeline or New issue starts their load.
+// 6. Only syncs the user asked for (or that send their changes) show "Syncing…"; background ones
+//    only animate the dot.
+
+type Part = 'issues' | 'docs' | 'timeline'
+/** Background syncs share a running one; user syncs wait for one that starts after them. */
+type Reason = 'user' | 'background'
+
+const POLL_ACTIVE_MS = 10_000
+const POLL_IDLE_MS = 45_000
+const POLL_MAX_MS = 5 * 60_000
+/** A part checked this recently is not checked again on entering its screen or on a prefetch. */
+const PART_FRESH_MS = 15_000
+/** While its screen is open, a part is checked again by the poll at most this often. */
+const PART_POLL_MS = 60_000
+/** Coming back to the tab syncs at once if the last sync is older than this. */
+const STALE_ON_RETURN_MS = 10_000
+
+const inflight = new Map<string, Promise<void>>()
+const followUps = new Map<string, Promise<void>>()
+
+/** Runs `run` as the only sync of `part` for `p`; see Reason for requests made meanwhile. */
+function single(p: Project, part: Part, reason: Reason, run: () => Promise<void>): Promise<void> {
+  const key = `${p.id}:${part}`
+  const start = () => {
+    state.loading.add(key)
+    const running = run().finally(() => {
+      inflight.delete(key)
+      state.loading.delete(key)
+    })
+    inflight.set(key, running)
+    return running
+  }
+  const running = inflight.get(key)
+  if (!running) return start()
+  if (reason === 'background') return running
+  let next = followUps.get(key)
+  if (!next) {
+    next = running.then(() => {
+      followUps.delete(key)
+      return inflight.get(key) ?? start()
+    })
+    followUps.set(key, next)
+  }
+  return next
+}
+
+/** Whether a part of the current repository is loading (for "Loading…" on an empty screen). */
+export const isLoading = (part: Part) => !!project.value && state.loading.has(`${project.value.id}:${part}`)
+
+/** Consecutive failed issue syncs of the current repository (polling backs off). */
+let failures = 0
+
 /**
- * Sends the pending changes and reloads a repository from GitHub, then caches it. Docs are
- * reloaded on the first load and on a manual refresh. Does nothing when working offline.
+ * Sends the pending changes and reloads a repository's issues from GitHub, then caches it. Docs
+ * and commits are not reloaded here (see `refreshDocs` and `refreshTimeline`). Does nothing when
+ * working offline.
  */
-export async function refresh(p: Project | undefined = project.value, withDocs = false) {
-  if (!p) return
+export function refresh(p: Project | undefined = project.value, reason: Reason = 'user'): Promise<void> {
+  if (!p) return Promise.resolve()
   if (state.workOffline) {
     if (p.sync.at === null) {
       p.sync = { state: 'error', error: 'Working offline, and nothing is cached for this repository yet. Turn off "Work offline" in the options to load it.', at: null }
     }
-    return
+    return Promise.resolve()
   }
-  const first = p.sync.at === null
-  if (p === project.value) state.refreshing = true
-  try {
-    await flush(p)
-    await syncProject(client(p), p, withDocs || first)
-    p.sync = { state: 'ready', error: null, at: Date.now() }
-    state.connectionLost = false
-    reapplyPending(p)
-    cacheProject(p)
-  } catch (error) {
-    if (isNetworkError(error)) state.connectionLost = true
-    const message = isNetworkError(error) && !first ? null : error instanceof Error ? error.message : String(error)
-    p.sync = { state: first ? 'error' : 'ready', error: message, at: p.sync.at }
-  } finally {
-    if (p === project.value) state.refreshing = false
-  }
+  const shown = reason === 'user' && p === project.value
+  if (shown) state.userSyncs++
+  return single(p, 'issues', reason, async () => {
+    const first = p.sync.at === null
+    try {
+      await flush(p)
+      await syncProject(client(p), p)
+      p.sync = { state: 'ready', error: null, at: Date.now() }
+      state.connectionLost = false
+      if (p === project.value) failures = 0
+      reapplyPending(p)
+      cacheProject(p)
+    } catch (error) {
+      if (isNetworkError(error)) state.connectionLost = true
+      if (p === project.value) failures++
+      const message = isNetworkError(error) && !first ? null : error instanceof Error ? error.message : String(error)
+      p.sync = { state: first ? 'error' : 'ready', error: message, at: p.sync.at }
+    }
+  }).finally(() => {
+    if (shown) state.userSyncs--
+    // Anything the user started pushes the next poll back.
+    if (p === project.value && reason === 'user') schedulePoll()
+  })
+}
+
+/**
+ * Checks one part (docs or commits) of a repository, downloads it if the default branch moved,
+ * and caches it. Skipped when checked less than `maxAge` ago.
+ */
+function refreshPart(p: Project | undefined, part: 'docs' | 'timeline', reason: Reason, maxAge: number): Promise<void> {
+  if (!p || state.workOffline) return Promise.resolve()
+  const sync = part === 'docs' ? p.docsSync : p.commitsSync
+  if (sync.head !== null && sync.checkedAt !== null && Date.now() - sync.checkedAt < maxAge) return Promise.resolve()
+  return single(p, part, reason, async () => {
+    try {
+      const changed = await (part === 'docs' ? syncDocs : syncTimeline)(client(p), p)
+      state.connectionLost = false
+      if (changed) cacheProject(p)
+    } catch (error) {
+      if (isNetworkError(error)) state.connectionLost = true
+      else if (reason === 'user') fail(error)
+    }
+  })
+}
+
+/** Docs: on entering the docs screen, and on opening the issue form. */
+export const refreshDocs = (p: Project | undefined = project.value, reason: Reason = 'user', maxAge = PART_FRESH_MS) =>
+  refreshPart(p, 'docs', reason, maxAge)
+/** Commits: on entering the timeline screen. */
+export const refreshTimeline = (p: Project | undefined = project.value, reason: Reason = 'user', maxAge = PART_FRESH_MS) =>
+  refreshPart(p, 'timeline', reason, maxAge)
+
+/** Starts loading what a screen needs before it is opened (pointer over its button). */
+export function prefetch(part: 'docs' | 'timeline') {
+  if (offline.value) return
+  void refreshPart(project.value, part, 'background', PART_FRESH_MS)
+}
+
+/**
+ * Reloads what the current screen shows: the issues, plus the docs or the commits on their
+ * screen. Asked by the user (sync button, retry), the parts' head is checked again at once.
+ */
+export async function refreshScreen(p: Project | undefined = project.value, reason: Reason = 'user') {
+  const maxAge = reason === 'user' ? 0 : PART_POLL_MS
+  await Promise.all([
+    refresh(p, reason),
+    state.view === 'docs' ? refreshDocs(p, reason, maxAge) : state.view === 'timeline' ? refreshTimeline(p, reason, maxAge) : undefined,
+  ])
+}
+
+// Polling of the current repository, while the tab is visible. When the connection is lost, this
+// is also how the app notices it is back.
+let pollTimer: ReturnType<typeof setTimeout> | undefined
+
+function pollDelay(): number {
+  if (failures) return Math.min(POLL_MAX_MS, 15_000 * 2 ** (failures - 1))
+  const working = !!holder.value || queue.value.length > 0 || pending.value.length > 0
+  return working ? POLL_ACTIVE_MS : POLL_IDLE_MS
+}
+
+function schedulePoll(delay = pollDelay()) {
+  clearTimeout(pollTimer)
+  if (document.visibilityState !== 'visible' || state.workOffline || !project.value) return
+  pollTimer = setTimeout(async () => {
+    await refreshScreen(project.value, 'background')
+    schedulePoll()
+  }, delay)
+}
+
+/** Syncs now, unless the last sync is recent: then just waits for the next poll. */
+function syncIfStale() {
+  const p = project.value
+  if (!p || state.workOffline) return
+  if (p.sync.at === null || Date.now() - p.sync.at > STALE_ON_RETURN_MS) schedulePoll(0)
+  else schedulePoll()
 }
 
 /** Runs a pipeline action (labels that start Squadron), then syncs. Needs a connection. */
@@ -507,20 +662,38 @@ async function change(p: Project, pendingChange: PendingChange): Promise<boolean
   return state.notice === before || state.notice?.tone !== 'error'
 }
 
-// Periodic refresh of the current repository while the tab is visible. When the connection is
-// lost, this is also how the app notices it is back.
-setInterval(() => {
-  if (document.visibilityState === 'visible' && project.value && !state.refreshing && !state.workOffline) void refresh()
-}, REFRESH_MS)
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && project.value && !state.workOffline) void refresh()
+  if (document.visibilityState === 'visible') syncIfStale()
+  else clearTimeout(pollTimer)
 })
 window.addEventListener('offline', () => (state.connectionLost = true))
 window.addEventListener('online', () => {
   state.connectionLost = false
-  if (project.value) void refresh(project.value)
+  failures = 0
+  syncIfStale()
 })
-for (const p of state.projects) void restoreCache(p).then(() => refresh(p, true))
+// Start: the cache at once, then a background sync of every repository (the current one first,
+// with its screen's part), then polling.
+for (const p of state.projects) {
+  void restoreCache(p).then(async () => {
+    if (p !== project.value) return refresh(p, 'background')
+    await refreshScreen(p, 'background')
+    schedulePoll()
+  })
+}
+// Docs and commits load when their screen is entered (if the branch moved), not at every sync.
+watch(
+  () => state.view,
+  (view) => {
+    if (view === 'docs') void refreshDocs()
+    else if (view === 'timeline') void refreshTimeline()
+  },
+)
+// Polling speed follows the pipeline: faster as soon as an agent starts or an issue is queued.
+watch(
+  () => !!holder.value || queue.value.length > 0 || pending.value.length > 0,
+  () => schedulePoll(),
+)
 
 // ---------- repositories ----------
 
@@ -531,7 +704,9 @@ export function selectProject(id: string) {
   state.projectId = id
   state.selected = null
   const p = state.projects.find((x) => x.id === id)
-  if (p) void refresh(p)
+  failures = 0
+  // Its cache is already shown: refresh in the background, then poll this repository.
+  if (p) void refreshScreen(p, 'background').then(() => schedulePoll())
 }
 
 const NEEDS_CONNECTION = 'This needs a connection to GitHub. Turn off "Work offline" in the options, or check your connection.'
@@ -551,7 +726,7 @@ export async function addProject(repo: string, token: string, remember: boolean)
   state.projectId = p.id
   state.selected = null
   state.view = 'issues'
-  await refresh(p, true)
+  await refresh(p)
   return p
 }
 
@@ -567,7 +742,7 @@ export async function updateToken(id: string, token: string, remember: boolean):
   p.token = token
   p.remember = remember
   clients.delete(id) // the next call builds a client with the new token
-  await refresh(p, p.sync.state !== 'ready')
+  await refreshScreen(p)
 }
 
 export function removeProject(id: string) {
@@ -588,6 +763,8 @@ export function removeProject(id: string) {
 export function openEditor(issue?: Issue) {
   if (issue && isLocked(issue)) return
   state.editor = issue ? { mode: 'edit', number: issue.number } : { mode: 'new' }
+  // The form shows the docs beside it.
+  void refreshDocs()
 }
 
 /** Adds `status:todo`, which starts Squadron's claim. Not available offline. */

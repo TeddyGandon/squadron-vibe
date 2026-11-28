@@ -110,84 +110,82 @@ async function fetchModels(client: Client, base: string, ref: string): Promise<M
   }
 }
 
-/** Reads every Markdown file under docs/ on the default branch (up to 150 files). */
-export async function fetchDocs(client: Client, base: string, ref: string): Promise<Doc[]> {
-  let tree: { tree: { path: string; type: string }[] }
+/**
+ * Reads every Markdown file under docs/ at `ref` (up to 150 files). Pages whose blob SHA is the
+ * same as in `previous` are reused instead of downloaded again.
+ */
+export async function fetchDocs(client: Client, base: string, ref: string, previous: Doc[] = []): Promise<Doc[]> {
+  let tree: { tree: { path: string; type: string; sha: string }[] }
   try {
     tree = await client.get(`${base}/git/trees/${encodeURIComponent(ref)}?recursive=1`)
   } catch (error) {
     if (error instanceof GitHubError && (error.status === 404 || error.status === 409)) return [] // empty repository
     throw error
   }
-  const paths = tree.tree
-    .filter((item) => item.type === 'blob' && /^docs\/.+\.(md|markdown)$/i.test(item.path))
-    .map((item) => item.path)
-    .slice(0, 150)
+  const known = new Map(previous.map((d) => [d.path, d]))
+  const items = tree.tree.filter((item) => item.type === 'blob' && /^docs\/.+\.(md|markdown)$/i.test(item.path)).slice(0, 150)
   const docs = await Promise.all(
-    paths.map(async (path) => {
+    items.map(async ({ path, sha }): Promise<Doc> => {
+      const same = known.get(path)
+      if (same?.sha === sha) return same
       const encoded = path.split('/').map(encodeURIComponent).join('/')
       const content = await client.get<string>(`${base}/contents/${encoded}?ref=${encodeURIComponent(ref)}`, { raw: true })
-      return { path, content }
+      return { path, content, sha }
     }),
   )
   return docs.sort((a, b) => a.path.localeCompare(b.path))
 }
 
-/** Loads the board. With `withDocs`, also reloads /docs (skipped by the periodic refresh). */
-export async function syncProject(client: Client, project: Project, withDocs: boolean): Promise<void> {
-  const base = repoPath(project.owner, project.name)
+/**
+ * The head commit of the default branch (null for an empty repository). Two conditional calls
+ * that cost nothing against the rate limit while nothing changed.
+ */
+export async function fetchHead(client: Client, project: Project): Promise<string | null> {
   const repo = await fetchRepo(client, project.owner, project.name)
   project.defaultBranch = repo.default_branch
   project.url = repo.html_url
-
-  const [ghIssues, ghPulls, ghComments, ghEvents, ghRuns, models, setupLabel, docs, ghCommits] = await Promise.all([
-    client.paginate<GhIssue>(`${base}/issues?state=all&sort=updated&direction=desc&per_page=100`, 5),
-    client.paginate<GhPull>(`${base}/pulls?state=all&sort=updated&direction=desc&per_page=100`, 3),
-    client.paginate<GhComment>(`${base}/issues/comments?sort=created&direction=desc&per_page=100`, 5),
-    client.paginate<GhEvent>(`${base}/issues/events?per_page=100`, 3),
-    // Actions read access is optional: without it the Runs tab stays empty.
-    client
-      .get<{ workflow_runs: GhRun[] }>(`${base}/actions/runs?per_page=100`)
-      .then((r) => r.workflow_runs)
-      .catch(() => [] as GhRun[]),
-    fetchModels(client, base, repo.default_branch),
-    client
-      .get(`${base}/labels/${encodeURIComponent('status:todo')}`)
-      .then(() => true)
-      .catch((error) => (error instanceof GitHubError && error.status === 404 ? false : true)),
-    withDocs ? fetchDocs(client, base, repo.default_branch) : Promise.resolve(null),
-    // An empty repository has no commits (409).
-    client
-      .paginate<GhCommit>(`${base}/commits?sha=${encodeURIComponent(repo.default_branch)}&per_page=100`, 3)
-      .catch((error) => {
-        if (error instanceof GitHubError && error.status === 409) return [] as GhCommit[]
-        throw error
-      }),
-  ])
-
-  project.models = models
-  project.setupMissing = !setupLabel
-  if (docs) project.docs = docs
-
-  // Squadron pull requests, by issue number (an open one wins over older closed ones).
-  const pulls = new Map<number, PullRequest>()
-  const issueOfPull = new Map<number, number>()
-  for (const pull of ghPulls) {
-    const issueNumber = Number(pull.head.ref.match(BRANCH)?.[1])
-    if (!issueNumber) continue
-    issueOfPull.set(pull.number, issueNumber)
-    const existing = pulls.get(issueNumber)
-    if (existing && (existing.state === 'open' || pull.state !== 'open')) continue
-    const agentLabel = pull.labels.map((l) => l.name).find((name) => name.startsWith('agent:'))
-    pulls.set(issueNumber, {
-      number: pull.number,
-      branch: pull.head.ref,
-      state: pull.merged_at ? 'merged' : pull.state,
-      agent: (agentLabel?.slice('agent:'.length) as Agent | undefined) ?? null,
-      headSha: pull.head.sha,
-      url: pull.html_url,
-    })
+  try {
+    const branch = await client.get<{ commit: { sha: string } }>(`${repoPath(project.owner, project.name)}/branches/${encodeURIComponent(repo.default_branch)}`)
+    return branch.commit.sha
+  } catch (error) {
+    if (error instanceof GitHubError && (error.status === 404 || error.status === 409)) return null
+    throw error
   }
+}
+
+/**
+ * Reloads /docs if the default branch moved since the last load (or with `force`). Returns
+ * whether anything was downloaded.
+ */
+export async function syncDocs(client: Client, project: Project, force = false): Promise<boolean> {
+  const head = await fetchHead(client, project)
+  project.docsSync.checkedAt = Date.now()
+  if (!force && project.docsSync.head !== null && (head ?? '') === project.docsSync.head) return false
+  project.docs = head ? await fetchDocs(client, repoPath(project.owner, project.name), head, project.docs) : []
+  project.docsSync.head = head ?? ''
+  return true
+}
+
+/**
+ * Reloads the commits of the default branch if it moved since the last load (or with `force`).
+ * Returns whether anything was downloaded.
+ */
+export async function syncTimeline(client: Client, project: Project, force = false): Promise<boolean> {
+  const head = await fetchHead(client, project)
+  project.commitsSync.checkedAt = Date.now()
+  if (!force && project.commitsSync.head !== null && (head ?? '') === project.commitsSync.head) return false
+  if (!head) {
+    project.commits = []
+    project.commitsSync.head = ''
+    return true
+  }
+  const base = repoPath(project.owner, project.name)
+  const [ghPulls, ghCommits] = await Promise.all([
+    // The pull requests tell which commits are Squadron integrations.
+    client.paginate<GhPull>(`${base}/pulls?state=all&sort=updated&direction=desc&per_page=100`, 3),
+    client.paginate<GhCommit>(`${base}/commits?sha=${encodeURIComponent(head)}&per_page=100`, 3),
+  ])
+  project.commitsSync.head = head
 
   // Squadron commits: the squash merges of squadron/issue-<n> pull requests on the default branch.
   const squadronMerge = new Map<string, { issue: number; pullRequest: number }>()
@@ -215,6 +213,55 @@ export async function syncProject(client: Client, project: Project, withDocs: bo
         : { name: c.commit.author?.name ?? c.author?.login ?? 'unknown', login: c.author?.login ?? null, avatar: c.author?.avatar_url ?? null },
     }
   })
+  return true
+}
+
+/** Loads the board's issues (docs and commits are loaded by `syncDocs` and `syncTimeline`). */
+export async function syncProject(client: Client, project: Project): Promise<void> {
+  const base = repoPath(project.owner, project.name)
+  const repo = await fetchRepo(client, project.owner, project.name)
+  project.defaultBranch = repo.default_branch
+  project.url = repo.html_url
+
+  const [ghIssues, ghPulls, ghComments, ghEvents, ghRuns, models, setupLabel] = await Promise.all([
+    client.paginate<GhIssue>(`${base}/issues?state=all&sort=updated&direction=desc&per_page=100`, 5),
+    client.paginate<GhPull>(`${base}/pulls?state=all&sort=updated&direction=desc&per_page=100`, 3),
+    client.paginate<GhComment>(`${base}/issues/comments?sort=created&direction=desc&per_page=100`, 5),
+    client.paginate<GhEvent>(`${base}/issues/events?per_page=100`, 3),
+    // Actions read access is optional: without it the Runs tab stays empty.
+    client
+      .get<{ workflow_runs: GhRun[] }>(`${base}/actions/runs?per_page=100`)
+      .then((r) => r.workflow_runs)
+      .catch(() => [] as GhRun[]),
+    fetchModels(client, base, repo.default_branch),
+    client
+      .get(`${base}/labels/${encodeURIComponent('status:todo')}`)
+      .then(() => true)
+      .catch((error) => (error instanceof GitHubError && error.status === 404 ? false : true)),
+  ])
+
+  project.models = models
+  project.setupMissing = !setupLabel
+
+  // Squadron pull requests, by issue number (an open one wins over older closed ones).
+  const pulls = new Map<number, PullRequest>()
+  const issueOfPull = new Map<number, number>()
+  for (const pull of ghPulls) {
+    const issueNumber = Number(pull.head.ref.match(BRANCH)?.[1])
+    if (!issueNumber) continue
+    issueOfPull.set(pull.number, issueNumber)
+    const existing = pulls.get(issueNumber)
+    if (existing && (existing.state === 'open' || pull.state !== 'open')) continue
+    const agentLabel = pull.labels.map((l) => l.name).find((name) => name.startsWith('agent:'))
+    pulls.set(issueNumber, {
+      number: pull.number,
+      branch: pull.head.ref,
+      state: pull.merged_at ? 'merged' : pull.state,
+      agent: (agentLabel?.slice('agent:'.length) as Agent | undefined) ?? null,
+      headSha: pull.head.sha,
+      url: pull.html_url,
+    })
+  }
 
   const timelines = new Map<number, TimelineEntry[]>()
   const push = (issueNumber: number, entry: TimelineEntry) => {

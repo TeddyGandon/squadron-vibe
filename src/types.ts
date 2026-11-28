@@ -111,6 +111,19 @@ export interface Doc {
   /** Path in the repository, always under docs/. */
   path: string
   content: string
+  /** Git blob SHA: a page whose SHA did not change is not downloaded again. */
+  sha?: string
+}
+
+/**
+ * Freshness of the parts loaded on their own screen. Docs and commits only change when the
+ * default branch moves, so each remembers the branch head it was loaded at.
+ */
+export interface PartSync {
+  /** Head commit of the default branch at the last load; null before any load. */
+  head: string | null
+  /** When the head was last checked. */
+  checkedAt: number | null
 }
 
 export interface Project {
@@ -128,6 +141,8 @@ export interface Project {
   /** Latest commits on the default branch, newest first. */
   commits: Commit[]
   docs: Doc[]
+  docsSync: PartSync
+  commitsSync: PartSync
   /** Squadron Setup has not run: the status:todo label is missing. */
   setupMissing: boolean
   sync: { state: 'loading' | 'ready' | 'error'; error: string | null; at: number | null }

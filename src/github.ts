@@ -47,7 +47,9 @@ export function createClient(token: string): Client {
       'X-GitHub-Api-Version': '2022-11-28',
     }
     if (token) headers.Authorization = `Bearer ${token}`
-    const cached = method === 'GET' && !raw ? cache.get(url) : undefined
+    // Raw file contents are cached apart from JSON answers for the same URL.
+    const key = raw ? `raw:${url}` : url
+    const cached = method === 'GET' ? cache.get(key) : undefined
     if (cached) headers['If-None-Match'] = cached.etag
     if (body !== undefined) headers['Content-Type'] = 'application/json'
 
@@ -77,7 +79,7 @@ export function createClient(token: string): Client {
     const data = raw ? await response.text() : await response.json()
     const link = response.headers.get('Link')
     const etag = response.headers.get('ETag')
-    if (method === 'GET' && !raw && etag) cache.set(url, { etag, data, link })
+    if (method === 'GET' && etag) cache.set(key, { etag, data, link })
     return { data, link }
   }
 

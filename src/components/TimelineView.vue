@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { project, state } from '../store'
+import { isLoading, project, state } from '../store'
 import type { Commit } from '../types'
 import { MARK_URL } from '../utils'
 
@@ -104,7 +104,8 @@ function openIssue(commit: Commit) {
     </header>
 
     <div class="timeline-view__body">
-      <p v-if="!commits.length" class="empty">No commit on <code>{{ project.defaultBranch }}</code> yet.</p>
+      <p v-if="!commits.length && isLoading('timeline')" class="empty">Loading the commits…</p>
+      <p v-else-if="!commits.length" class="empty">No commit on <code>{{ project.defaultBranch }}</code> yet.</p>
       <p v-else-if="!visible.length" class="empty">
         {{ filter === 'squadron' ? 'No issue integrated by Squadron in the latest commits.' : 'Every recent commit was made by Squadron.' }}
       </p>

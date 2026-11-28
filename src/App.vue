@@ -11,7 +11,7 @@ import OptionsDialog from './components/OptionsDialog.vue'
 import TimelineView from './components/TimelineView.vue'
 import TokenDialog from './components/TokenDialog.vue'
 import TopBar from './components/TopBar.vue'
-import { openEditor, pending, project, refresh, removeProject, selectedIssue, state } from './store'
+import { openEditor, pending, project, refreshScreen, removeProject, selectedIssue, state } from './store'
 import { timeAgo } from './utils'
 
 const hasProject = computed(() => state.projects.length > 0)
@@ -120,7 +120,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
         <p class="kicker" style="--accent: var(--rose)">Could not load {{ project.id }}</p>
         <p class="state__error">{{ loadError }}</p>
         <div class="state__actions">
-          <button class="button button--sky" type="button" @click="refresh(project, true)">Retry</button>
+          <button class="button button--sky" type="button" @click="refreshScreen(project)">Retry</button>
           <button class="button" type="button" @click="state.editingToken = true">Change token</button>
           <button class="button button--ghost" type="button" @click="removeBroken">Remove repository</button>
         </div>

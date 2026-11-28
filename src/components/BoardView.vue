@@ -179,12 +179,7 @@ const columns = computed<Column[]>(() => {
               <svg class="column__chevron" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M9.78 12.78a.75.75 0 0 1-1.06 0L4.47 8.53a.75.75 0 0 1 0-1.06l4.25-4.25a.75.75 0 0 1 1.06 1.06L6.06 8l3.72 3.72a.75.75 0 0 1 0 1.06Z" /></svg>
             </span>
           </span>
-          <span class="column__hint">{{ column.hint }}</span>
         </button>
-        <p v-if="column.id === 'backlog' && column.issues.length > 1" class="column__order">
-          Drag to reorder (this browser only).
-          <button v-if="customized" type="button" @click="saveOrder(project.id, [])">Reset order</button>
-        </p>
         <div v-if="column.id === 'backlog'" class="column__cards">
           <div
             v-for="(issue, index) in column.issues"
@@ -217,6 +212,9 @@ const columns = computed<Column[]>(() => {
           <IssueCard v-for="issue in column.issues" :key="issue.number" :issue="issue" />
           <p v-if="!column.issues.length" class="column__empty">Nothing here</p>
         </div>
+        <p v-if="column.id === 'backlog' && column.issues.length > 1" class="column__order">
+          <button v-if="customized" type="button" @click="saveOrder(project.id, [])">Reset order</button>
+        </p>
       </section>
     </template>
   </div>
