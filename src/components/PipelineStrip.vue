@@ -24,21 +24,14 @@ const waiting = computed(() => project.value.issues.filter(needsYou).length)
     </div>
 
     <div class="strip__block">
-      <p class="kicker" style="--accent: var(--amber)">Queue</p>
+      <p v-if="queue.length" class="kicker" style="--accent: var(--amber)">Queue</p>
       <ol v-if="queue.length" class="queue">
         <li v-for="(issue, index) in queue" :key="issue.number">
           <span v-if="index" class="queue__arrow" aria-hidden="true">→</span>
           <button type="button" class="label tone-amber" @click="state.selected = issue.number">#{{ issue.number }}</button>
         </li>
       </ol>
-      <span v-else class="muted small">Empty</span>
     </div>
-
-    <dl class="stats">
-      <div><dt>Open</dt><dd>{{ open }}</dd></div>
-      <div><dt>Done this week</dt><dd>{{ doneThisWeek }}</dd></div>
-      <div :class="{ alert: waiting }" title="Issues waiting for answers or a retry"><dt>Needs you</dt><dd>{{ waiting }}</dd></div>
-    </dl>
   </section>
 </template>
 

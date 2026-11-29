@@ -2,7 +2,7 @@ import { computed, reactive, watch } from 'vue'
 import { clearCache, deleteCache, loadCache, saveCache } from './cache'
 import { buildBody, templateById, templateFromTitle } from './data/templates'
 import { GitHubError, createClient, repoPath, type Client } from './github'
-import { fetchRepo, syncDocs, syncProject, syncTimeline } from './sync'
+import { fetchRepo, syncDocs, syncProject, syncTimeline, toIssue, type GhIssue } from './sync'
 import type { ActiveStatus, Issue, Project, Status, TemplateId } from './types'
 import { isSquadronLabel } from './utils'
 
@@ -413,6 +413,7 @@ export function refresh(p: Project | undefined = project.value, reason: Reason =
       p.sync = { state: 'ready', error: null, at: Date.now() }
       state.connectionLost = false
       if (p === project.value) failures = 0
+      keepCreated(p)
       reapplyPending(p)
       cacheProject(p)
     } catch (error) {
@@ -557,9 +558,11 @@ async function flush(p: Project): Promise<void> {
       try {
         if (number < 0 && change.kind !== 'create') throw new Error('its new issue could not be created')
         if (change.kind === 'create') {
-          const created = await c.send<{ number: number }>('POST', `${base}/issues`, { title: change.title, body: change.body, labels: change.labels })
+          const created = await c.send<GhIssue>('POST', `${base}/issues`, { title: change.title, body: change.body, labels: change.labels })
           numbers.set(change.number, created.number)
           createdNumbers.set(change.id, created.number)
+          // Shown at once with its GitHub number, and kept until GitHub's issue list has it.
+          rememberCreated(p, created, change.number)
           if (state.selected === change.number) state.selected = created.number
         } else if (change.kind === 'update') {
           const status = await remoteStatus(c, base, number)
@@ -603,6 +606,35 @@ function describeChange(change: PendingChange, number: number): string {
 /** After a sync, shows the changes still pending (for example created offline) on the fresh data. */
 function reapplyPending(p: Project) {
   for (const change of state.outbox[p.id] ?? []) applyLocally(p, change)
+}
+
+/**
+ * Issues created from this app, as GitHub answered their creation. GitHub's issue list can lag a
+ * moment behind a creation, so a sync right after it may not include the new issue: it is kept
+ * on the board from this answer until the list has it.
+ */
+const justCreated = new Map<string, Map<number, { issue: GhIssue; at: number }>>()
+const CREATED_GRACE_MS = 5 * 60_000
+
+/** Records a created issue and shows it in place of its offline placeholder (`temp`). */
+function rememberCreated(p: Project, created: GhIssue, temp: number) {
+  const recent = justCreated.get(p.id) ?? new Map()
+  recent.set(created.number, { issue: created, at: Date.now() })
+  justCreated.set(p.id, recent)
+  const shown = toIssue(created, p.models)
+  const index = p.issues.findIndex((i) => i.number === temp || i.number === created.number)
+  if (index >= 0) p.issues.splice(index, 1, shown)
+  else p.issues.unshift(shown)
+}
+
+/** After a sync, adds back the created issues GitHub's list does not include yet. */
+function keepCreated(p: Project) {
+  const recent = justCreated.get(p.id)
+  if (!recent) return
+  for (const [number, { issue, at }] of recent) {
+    if (p.issues.some((i) => i.number === number) || Date.now() - at > CREATED_GRACE_MS) recent.delete(number)
+    else p.issues.unshift(toIssue(issue, p.models))
+  }
 }
 
 /** Shows a pending change on screen, as GitHub will have it once sent. */

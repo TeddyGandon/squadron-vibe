@@ -95,13 +95,14 @@ function runTone(conclusion: string | null) {
       <button
         class="button button--small button--sky"
         type="button"
-        :disabled="locked"
+        v-if="!locked"
         :title="lock ? `${lock.title} ${lock.detail}` : 'Edit the issue in the full-screen form'"
         @click="openEditor(issue)"
       >
         <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path fill="currentColor" d="M11.01 1.68a1.75 1.75 0 0 1 2.48 0l.83.83a1.75 1.75 0 0 1 0 2.48l-8.3 8.3a1.75 1.75 0 0 1-.8.46l-2.92.73a.75.75 0 0 1-.91-.91l.73-2.92c.08-.3.24-.58.46-.8Zm1.42 1.06a.25.25 0 0 0-.36 0l-1.06 1.07 1.18 1.18 1.07-1.06a.25.25 0 0 0 0-.36ZM11.13 6.05 9.95 4.87 3.83 10.99a.25.25 0 0 0-.07.12l-.43 1.71 1.71-.43a.25.25 0 0 0 .12-.07Z" /></svg>
         Edit
       </button>
+      <button v-else class="button button--small" type="button" :disabled="busy" @click="perform(() => reopenIssue(issue))">Reopen</button>
       <button class="icon-button" type="button" aria-label="Close" @click="state.selected = null">
         <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M3.72 3.72a.75.75 0 0 1 1.06 0L8 6.94l3.22-3.22a.75.75 0 1 1 1.06 1.06L9.06 8l3.22 3.22a.75.75 0 1 1-1.06 1.06L8 9.06l-3.22 3.22a.75.75 0 0 1-1.06-1.06L6.94 8 3.72 4.78a.75.75 0 0 1 0-1.06Z" /></svg>
       </button>
@@ -126,7 +127,6 @@ function runTone(conclusion: string | null) {
         </button>
         <button v-if="!isActive(issue)" class="button button--small button--ghost" type="button" :disabled="busy" @click="perform(() => closeIssue(issue))">Close issue</button>
       </template>
-      <button v-else class="button button--small" type="button" :disabled="busy" @click="perform(() => reopenIssue(issue))">Reopen</button>
     </div>
 
     <p v-if="issue.pending" class="note tone-amber">

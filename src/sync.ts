@@ -8,7 +8,7 @@ import type { Agent, Commit, Doc, EntryKind, Issue, Model, Project, PullRequest,
 // polling reuses ETags so unchanged answers cost nothing against the rate limit.
 
 interface GhLabel { name: string }
-interface GhIssue {
+export interface GhIssue {
   number: number
   title: string
   body: string | null
@@ -323,31 +323,42 @@ export async function syncProject(client: Client, project: Project): Promise<voi
     runs.set(issueNumber, list)
   }
 
-  const knownModels = new Set(models.map((m) => `directive:use-model-${m.id}-cost-${m.cost}`))
   project.issues = ghIssues
     .filter((i) => !i.pull_request)
-    .map((i): Issue => {
-      const names = i.labels.map((l) => (typeof l === 'string' ? l : l.name))
-      const statusLabel = names.find((n) => n.startsWith('status:') && STATUSES.includes(n.slice(7) as Status))
-      const modelLabel = names.find((n) => knownModels.has(n))
-      return {
-        number: i.number,
-        title: i.title,
-        body: i.body ?? '',
-        template: templateFromTitle(i.title),
-        state: i.state,
-        status: (statusLabel?.slice(7) as Status | undefined) ?? null,
-        skipCheck: names.includes('directive:skip-requirements-check'),
-        model: modelLabel?.match(MODEL_LABEL)?.[1] ?? null,
-        otherLabels: names.filter(
-          (n) => n !== statusLabel && n !== modelLabel && n !== 'directive:skip-requirements-check' && !(n.startsWith('status:') && STATUSES.includes(n.slice(7) as Status)),
-        ),
-        createdAt: time(i.created_at),
-        updatedAt: time(i.updated_at),
-        url: i.html_url,
-        pr: pulls.get(i.number) ?? null,
-        timeline: (timelines.get(i.number) ?? []).sort((a, b) => a.at - b.at),
-        runs: (runs.get(i.number) ?? []).sort((a, b) => a.at - b.at),
-      }
-    })
+    .map((i): Issue => ({
+      ...toIssue(i, models),
+      pr: pulls.get(i.number) ?? null,
+      timeline: (timelines.get(i.number) ?? []).sort((a, b) => a.at - b.at),
+      runs: (runs.get(i.number) ?? []).sort((a, b) => a.at - b.at),
+    }))
+}
+
+/**
+ * An issue as the board shows it, from GitHub's issue object (a list item, or the answer to its
+ * creation). Without pull request, timeline, or runs: `syncProject` adds them.
+ */
+export function toIssue(i: GhIssue, models: Model[]): Issue {
+  const knownModels = new Set(models.map((m) => `directive:use-model-${m.id}-cost-${m.cost}`))
+  const names = i.labels.map((l) => (typeof l === 'string' ? l : l.name))
+  const statusLabel = names.find((n) => n.startsWith('status:') && STATUSES.includes(n.slice(7) as Status))
+  const modelLabel = names.find((n) => knownModels.has(n))
+  return {
+    number: i.number,
+    title: i.title,
+    body: i.body ?? '',
+    template: templateFromTitle(i.title),
+    state: i.state,
+    status: (statusLabel?.slice(7) as Status | undefined) ?? null,
+    skipCheck: names.includes('directive:skip-requirements-check'),
+    model: modelLabel?.match(MODEL_LABEL)?.[1] ?? null,
+    otherLabels: names.filter(
+      (n) => n !== statusLabel && n !== modelLabel && n !== 'directive:skip-requirements-check' && !(n.startsWith('status:') && STATUSES.includes(n.slice(7) as Status)),
+    ),
+    createdAt: time(i.created_at),
+    updatedAt: time(i.updated_at),
+    url: i.html_url,
+    pr: null,
+    timeline: [],
+    runs: [],
+  }
 }
