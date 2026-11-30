@@ -3,9 +3,10 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } 
 import { buildBody, parseBody, templateById, templates } from '../data/templates'
 import { createIssue, holder, isLocked, issueRef, offline, project, state, updateIssue } from '../store'
 import type { Issue, TemplateId } from '../types'
-import { labelText, labelTone, lastBotComment, modelText, renderMarkdown } from '../utils'
+import { labelText, labelTone, lastBotComment, modelText } from '../utils'
 import DocsPanel from './DocsPanel.vue'
 import IssuesPanel from './IssuesPanel.vue'
+import RichMarkdownField from './RichMarkdownField.vue'
 import SquadronComment from './SquadronComment.vue'
 
 const props = defineProps<{ mode: 'new' | 'edit'; issue?: Issue | null }>()
@@ -28,6 +29,7 @@ const initial = JSON.stringify(form)
 const dirty = computed(() => JSON.stringify(form) !== initial)
 
 const tried = ref(false)
+/** The raw Markdown body, at the end of the form. */
 const preview = ref(false)
 const pane = ref<'form' | 'squadron' | 'docs'>('form')
 /** The documentation column shows the repository's issues instead of /docs. */
@@ -59,6 +61,7 @@ const titleOk = computed(() => form.title.replace(template.value.titlePrefix, ''
 const missing = computed(() => template.value.fields.filter((f) => f.required && !form.values[f.id]?.trim()))
 const valid = computed(() => titleOk.value && !missing.value.length)
 const body = computed(() => buildBody(template.value, form.values))
+const bodyLines = computed(() => body.value.split('\n'))
 const labels = computed(() => {
   const list: string[] = []
   if (!editing.value && form.queue && !offline.value) list.push('status:todo')
@@ -191,15 +194,15 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
         </div>
 
         <div v-for="f in template.fields" :key="`${form.template}-${f.id}`" class="field" :class="{ 'field--flash': flash === f.id }">
-          <label class="field__label" :for="`f-${f.id}`">{{ f.label }}<span v-if="f.required" class="req">*</span></label>
+          <span :id="`l-${f.id}`" class="field__label">{{ f.label }}<span v-if="f.required" class="req">*</span></span>
           <p class="field__hint">{{ f.description }}</p>
-          <textarea
+          <RichMarkdownField
             :id="`f-${f.id}`"
-            v-model="form.values[f.id]"
-            class="input"
-            rows="4"
+            :label-id="`l-${f.id}`"
+            :model-value="form.values[f.id] ?? ''"
             :placeholder="f.placeholder"
-            :aria-invalid="tried && f.required && !form.values[f.id]?.trim()"
+            :invalid="tried && f.required && !form.values[f.id]?.trim()"
+            @update:model-value="form.values[f.id] = $event"
             @focus="lastField = f.id"
           />
         </div>
@@ -245,10 +248,10 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 
         <section class="panel">
           <div class="panel__head">
-            <p class="kicker">Body the agents will read</p>
-            <button class="button button--small button--ghost" type="button" @click="preview = !preview">{{ preview ? 'Hide' : 'Preview' }}</button>
+            <p class="kicker">Body the agents will read · Markdown</p>
+            <button class="button button--small button--ghost" type="button" @click="preview = !preview">{{ preview ? 'Hide' : 'Show Markdown' }}</button>
           </div>
-          <div v-if="preview" class="markdown" v-html="renderMarkdown(body)" />
+          <pre v-if="preview" class="code-lines raw-body"><code><span v-for="(line, i) in bodyLines" :key="i" class="line">{{ line }}</span></code></pre>
         </section>
 
         <p v-if="tried && missing.length" class="error">Required: {{ missing.map((f) => f.label).join(', ') }}</p>

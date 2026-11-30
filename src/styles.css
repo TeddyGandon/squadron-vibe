@@ -383,3 +383,34 @@ select.input option { background: var(--slate); }
 
 /* ---------- Scrollbars ---------- */
 * { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--muted) 25%, transparent) transparent; }
+
+/* ---------- Markdown: quotes, strikethrough, underline ---------- */
+.markdown blockquote { margin: 0 0 0.6rem; padding: 0.1rem 0 0.1rem 0.85rem; border-left: 3px solid var(--line-strong); color: var(--muted); }
+.markdown blockquote p:last-child { margin-bottom: 0; }
+.markdown del { color: var(--muted); }
+.markdown ins { text-decoration: underline; }
+
+/* ---------- Rich text fields of the issue form (RichMarkdownField) ---------- */
+.rich__content > :first-child { margin-top: 0; }
+.rich__content > :last-child { margin-bottom: 0; }
+.rich__content p { margin: 0 0 0.5rem; }
+.rich__content h1, .rich__content h2 { font-size: 1.15rem; font-weight: 900; margin: 0.9rem 0 0.4rem; color: var(--strong); }
+.rich__content h4 { font-size: 1.02rem; font-weight: 800; margin: 0.9rem 0 0.35rem; color: var(--strong); }
+.rich__content h5, .rich__content h6 { font-size: 0.82rem; font-weight: 700; margin: 0.8rem 0 0.3rem; font-family: var(--mono); letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); }
+.rich__content ul, .rich__content ol { margin: 0 0 0.5rem; padding-left: 1.4rem; }
+.rich__content li p { margin: 0; }
+.rich__content ul[data-type='taskList'] { list-style: none; padding-left: 0.1rem; }
+.rich__content ul[data-type='taskList'] li { display: flex; align-items: flex-start; gap: 0.5rem; }
+.rich__content ul[data-type='taskList'] li > label { flex: none; margin-top: 0.22rem; }
+.rich__content ul[data-type='taskList'] li > label input { accent-color: var(--mint); cursor: pointer; }
+.rich__content ul[data-type='taskList'] li > div { flex: 1; min-width: 0; }
+.rich__content blockquote { margin: 0 0 0.5rem; padding-left: 0.85rem; border-left: 3px solid var(--line-strong); color: var(--muted); }
+.rich__content code { font-size: 0.85em; }
+.rich__content pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.rich__content a { color: var(--sky); text-decoration: underline; }
+.rich__content s { color: var(--muted); }
+.rich__content img { max-width: 100%; border-radius: 8px; }
+.rich__content table { border-collapse: collapse; margin: 0.4rem 0 0.8rem; font-size: 0.86em; }
+.rich__content th, .rich__content td { border: 1px solid var(--line); padding: 0.35rem 0.6rem; vertical-align: top; }
+.rich__content th { background: color-mix(in srgb, var(--muted) 8%, transparent); }
+.rich__content p.is-editor-empty:first-child::before { content: attr(data-placeholder); float: left; height: 0; color: var(--muted); opacity: 0.6; pointer-events: none; }

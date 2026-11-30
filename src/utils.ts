@@ -99,18 +99,31 @@ export const needsYou = (issue: Issue) => needsAnswers(issue) || retryLabel(issu
 const escape = (s: string) =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 
+/** The few HTML entities Markdown text uses (the issue editor writes `&amp;` and `&lt;` when needed). */
+const decodeEntities = (s: string) =>
+  s.replace(/&(amp|lt|gt|quot|#39|nbsp);/g, (_, e: string) => ({ amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'", nbsp: ' ' })[e]!)
+
 function inline(s: string, doc: boolean): string {
-  let html = escape(s)
-    .replace(/`([^`]+)`/g, '<code>$1</code>')
+  // Code spans and backslash escapes keep their characters: set aside, put back at the end.
+  const kept: string[] = []
+  const keep = (html: string) => `\u0000${kept.push(html) - 1}\u0000`
+  const text = s
+    .replace(/`([^`]+)`/g, (_, code: string) => keep(`<code>${escape(code)}</code>`))
+    .replace(/\\([!-/:-@[-`{-~])/g, (_, char: string) => keep(escape(char)))
+  let html = escape(decodeEntities(text))
     .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
-    .replace(/(^|\s)_([^_]+)_(?=\s|$)/g, '$1<em>$2</em>')
+    .replace(/(^|[^*\w])\*([^*\s](?:[^*]*[^*\s])?)\*(?![*\w])/g, '$1<em>$2</em>')
+    .replace(/(^|[^\w])_([^_\s](?:[^_]*[^_\s])?)_(?!\w)/g, '$1<em>$2</em>')
+    .replace(/~~([^~]+)~~/g, '<del>$1</del>')
+    // Underline: the issue editor writes <ins> (GitHub drops <u>).
+    .replace(/&lt;(ins|u)&gt;(.+?)&lt;\/\1&gt;/g, '<ins>$2</ins>')
   // Links: in docs, relative links point to other docs and are resolved by the reader.
-  html = html.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, text: string, href: string) =>
+  html = html.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, label: string, href: string) =>
     doc && !/^[a-z]+:/i.test(href)
-      ? `<a href="#" data-doc-link="${href}">${text}</a>`
-      : `<a href="${/^https?:/i.test(href) ? href : '#'}" target="_blank" rel="noreferrer">${text}</a>`,
+      ? `<a href="#" data-doc-link="${href}">${label}</a>`
+      : `<a href="${/^https?:/i.test(href) ? href : '#'}" target="_blank" rel="noreferrer">${label}</a>`,
   )
-  return html
+  return html.replace(/\u0000(\d+)\u0000/g, (_, i: string) => kept[Number(i)])
 }
 
 // ---------- tables (GitHub-flavored) ----------
@@ -202,6 +215,12 @@ export function renderMarkdown(md: string, options: { doc?: boolean } = {}): str
     } else if ((m = line.match(/^\d+\. (.*)/))) {
       if (list !== 'ol') { closeList(); out.push('<ol>'); list = 'ol' }
       out.push(`<li>${inline(m[1], doc)}</li>`)
+    } else if ((m = line.match(/^>\s?(.*)/))) {
+      // A quote: this line and the next `>` lines.
+      closeList()
+      const quoted = [m[1]]
+      while (index + 1 < lines.length && /^>/.test(lines[index + 1])) quoted.push(lines[++index].replace(/^>\s?/, ''))
+      out.push(`<blockquote>${quoted.filter((q) => q.trim()).map((q) => `<p>${inline(q, doc)}</p>`).join('')}</blockquote>`)
     } else if (line.trim() === '') {
       closeList()
     } else {
