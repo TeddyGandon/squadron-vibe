@@ -1,3 +1,4 @@
+import { computeAiUnits, type StatusAdded } from './aiUnits'
 import { buildBody, templateById, templateFromTitle } from './data/templates'
 import type { Commit, Doc, Issue, Model, Project, PullRequest, Run, Status, TimelineEntry } from './types'
 
@@ -60,6 +61,8 @@ interface Spec {
   pr?: Omit<PullRequest, 'url' | 'branch' | 'headSha'> & { headSha?: string }
   timeline?: TimelineEntry[]
   runs?: Omit<Run, 'url' | 'id'>[]
+  /** Status labels added by Squadron (the agent steps behind the AI Units). */
+  history?: StatusAdded[]
 }
 
 function issue(spec: Spec): Issue {
@@ -86,6 +89,7 @@ function issue(spec: Spec): Issue {
       : null,
     timeline: (spec.timeline ?? []).sort((a, b) => a.at - b.at),
     runs: (spec.runs ?? []).map((r) => ({ ...r, id: nextId++, url: `${REPO_URL}/actions/runs/${nextId}` })),
+    aiUnits: computeAiUnits(spec.history ?? [], { status: spec.status, model: spec.model ?? null }, MODELS),
   }
 }
 
@@ -98,6 +102,31 @@ function fakeSha(seed: number): string {
   }
   return out.slice(0, 40)
 }
+
+// ---------- agent steps ----------
+
+/** Minutes each step takes, for spacing the demo's label history. */
+const STEP_MINUTES: Record<string, [Status, number]> = {
+  R: ['refinement', 11],
+  C: ['in-progress', 38],
+  V: ['review', 14],
+  T: ['testing', 24],
+}
+/**
+ * A status label history from a path of steps, starting at `start`: R refinement, C coding
+ * (In Progress), V review, T testing. "RCVCVT" is a review rejection and one fix round.
+ */
+function steps(start: number, path: string): StatusAdded[] {
+  let at = start
+  return [...path].map((code) => {
+    const [status, minutes] = STEP_MINUTES[code]
+    const added = { status, at }
+    at += (minutes + 3) * MIN
+    return added
+  })
+}
+/** When the last step of a path ends (the merge). */
+const pathEnd = (start: number, path: string) => start + [...path].reduce((sum, code) => sum + (STEP_MINUTES[code][1] + 3) * MIN, 0)
 
 // ---------- issues ----------
 
@@ -127,6 +156,13 @@ function issues(): Issue[] {
         context: '- See [Meal plans](docs/features/meal-plans.md)\n- See [Shopping list](docs/features/shopping-list.md)',
       }),
       pr: { number: 50, state: 'open', agent: 'coder' },
+      history: [
+        { status: 'todo', at: on(4, 10, 15) },
+        { status: 'refinement', at: ago(140) },
+        { status: 'in-progress', at: ago(128) },
+        { status: 'review', at: ago(62) },
+        { status: 'in-progress', at: ago(40) },
+      ],
       timeline: [
         event(on(4, 10, 15), 'Added **Queued**'),
         event(ago(140), 'Added **Refinement**'),
@@ -209,6 +245,10 @@ function issues(): Issue[] {
       status: null,
       createdAt: on(1, 14, 2),
       updatedAt: ago(180),
+      history: [
+        { status: 'todo', at: ago(230) },
+        { status: 'refinement', at: ago(200) },
+      ],
       body: form('feature', {
         problem: 'As a cook with guests who are vegetarian or gluten-free, I need to find recipes that suit everyone, so that I do not have to open every recipe to check its ingredients.',
         proposed_behavior: 'The recipe search gets a **Diet** filter with chips above the results. Selecting chips only shows the recipes that match.',
@@ -307,33 +347,58 @@ function issues(): Issue[] {
   )
 
   // Done: merged by Squadron (their squash merges are in the timeline).
-  for (const [number, pr, title, days] of DONE) {
+  for (const { number, pr, title, start, model, path } of DONE) {
+    const end = pathEnd(start, path)
     list.push(
       issue({
         number,
         title,
         status: 'done',
-        createdAt: on(days + 2, 9, 0),
-        updatedAt: on(days, 15, 0),
+        model: model ?? undefined,
+        skipCheck: !path.startsWith('R'),
+        createdAt: start - 2 * DAY,
+        updatedAt: end + 5 * MIN,
         body: form(templateFromTitle(title) as 'feature' | 'technical' | 'bug', {}),
         pr: { number: pr, state: 'merged', agent: null },
-        timeline: [entry('tester-pass', on(days, 14, 40), `Squadron tester passed on commit ${fakeSha(pr).slice(0, 7)}.`, pr)],
+        timeline: [entry('tester-pass', end - 4 * MIN, `Squadron tester passed on commit ${fakeSha(pr).slice(0, 7)}.`, pr)],
+        history: [...steps(start, path), { status: 'done', at: end }],
       }),
     )
   }
   return list
 }
 
-/** Issue, pull request, title, days ago merged. */
-const DONE: [number, number, string, number][] = [
-  [47, 49, '[Bug]: Shopping list sorts aisles alphabetically instead of by store layout', 0],
-  [45, 46, '[Feature]: Nutrition summary per meal plan', 1],
-  [43, 44, '[Technical]: Cache recipe thumbnails on the CDN', 1],
-  [41, 42, '[Bug]: Recipe import fails for URLs with a query string', 2],
-  [39, 40, '[Feature]: Pantry inventory with expiry reminders', 3],
-  [36, 38, '[Technical]: Add Playwright smoke tests for the meal planner', 4],
-  [34, 35, '[Bug]: Servings scaler rounds fractions to zero', 5],
-  [31, 33, '[Feature]: Share a recipe with a public link', 6],
+interface Done {
+  number: number
+  pr: number
+  title: string
+  /** When the first agent step started. */
+  start: number
+  /** Model directive (none: Copilot's default model). */
+  model: string | null
+  /** Agent steps (see `steps`). */
+  path: string
+}
+/** Done issues, merged by Squadron: their squash merges are in the timeline. */
+const DONE: Done[] = [
+  { number: 47, pr: 49, title: '[Bug]: Shopping list sorts aisles alphabetically instead of by store layout', start: ago(300), model: null, path: 'RCVT' },
+  { number: 45, pr: 46, title: '[Feature]: Nutrition summary per meal plan', start: on(1, 13, 10), model: 'claude-sonnet-5', path: 'RCVCVT' },
+  { number: 43, pr: 44, title: '[Technical]: Cache recipe thumbnails on the CDN', start: on(1, 9, 20), model: 'gpt-5.6-luna', path: 'CVT' },
+  { number: 41, pr: 42, title: '[Bug]: Recipe import fails for URLs with a query string', start: on(2, 11, 5), model: 'claude-haiku-5.5', path: 'RCVTCVT' },
+  { number: 39, pr: 40, title: '[Feature]: Pantry inventory with expiry reminders', start: on(3, 10, 0), model: 'claude-sonnet-5', path: 'RRCVCVT' },
+  { number: 36, pr: 38, title: '[Technical]: Add Playwright smoke tests for the meal planner', start: on(4, 13, 30), model: null, path: 'RCVT' },
+  { number: 34, pr: 35, title: '[Bug]: Servings scaler rounds fractions to zero', start: on(5, 9, 40), model: 'claude-haiku-4.5', path: 'RCVT' },
+  { number: 31, pr: 33, title: '[Feature]: Share a recipe with a public link', start: on(6, 14, 0), model: null, path: 'RCVCVT' },
+  { number: 29, pr: 30, title: '[Bug]: Login link expires before the email arrives', start: on(8, 10, 15), model: 'claude-haiku-5.5', path: 'CVT' },
+  { number: 27, pr: 28, title: '[Feature]: Weekly plan templates', start: on(9, 9, 30), model: 'claude-sonnet-5', path: 'RCVCVTCVT' },
+  { number: 25, pr: 26, title: '[Technical]: Upgrade to Node 24', start: on(11, 14, 0), model: 'gpt-5.6-luna', path: 'CVT' },
+  { number: 23, pr: 24, title: '[Feature]: Household size in the profile', start: on(13, 10, 45), model: null, path: 'RCVT' },
+  { number: 21, pr: 22, title: '[Bug]: Duplicate recipes after an offline sync', start: on(14, 11, 20), model: 'claude-haiku-4.5', path: 'RCVTCVT' },
+  { number: 19, pr: 20, title: '[Feature]: Recipe ratings and reviews', start: on(16, 9, 5), model: 'claude-sonnet-5', path: 'RRCVT' },
+  { number: 17, pr: 18, title: '[Technical]: Move search indexing to a background job', start: on(19, 13, 40), model: null, path: 'RCVCVT' },
+  { number: 15, pr: 16, title: '[Feature]: Metric and imperial units switch', start: on(21, 10, 0), model: 'claude-haiku-5.5', path: 'RCVT' },
+  { number: 13, pr: 14, title: '[Bug]: Shopping list checkboxes reset on reload', start: on(24, 15, 10), model: 'gpt-5.6-luna', path: 'CVT' },
+  { number: 11, pr: 12, title: '[Feature]: Import recipes from a URL', start: on(27, 9, 50), model: 'claude-sonnet-5', path: 'RCVCVT' },
 ]
 
 // ---------- commits ----------
@@ -345,43 +410,37 @@ const PEOPLE = {
 }
 
 function commits(): Commit[] {
-  const merged = Object.fromEntries(DONE.map(([n, pr, title]) => [n, { pr, title }]))
-  const squadron = (issueNumber: number, at: number): Commit => {
-    const { pr, title } = merged[issueNumber]
+  const squadron = DONE.map(({ number, pr, title, start, path }): Commit => {
     const sha = fakeSha(pr * 13)
     return {
       sha,
       title: `${title.replace(/^\[[^\]]+\]:\s*/, '')} (#${pr})`,
-      at,
+      at: pathEnd(start, path),
       url: `${REPO_URL}/commit/${sha}`,
-      squadron: { issue: issueNumber, pullRequest: pr },
+      squadron: { issue: number, pullRequest: pr },
       author: null,
     }
-  }
+  })
   let seed = 1
   const human = (who: keyof typeof PEOPLE, title: string, at: number): Commit => {
     const sha = fakeSha(seed++ * 31)
     return { sha, title, at, url: `${REPO_URL}/commit/${sha}`, squadron: null, author: PEOPLE[who] }
   }
-  return [
-    squadron(47, ago(48)),
+  const people = [
     human('maya', 'docs: add the store layout screenshot to the shopping list page', ago(95)),
     human('tom', 'chore(deps): bump vite from 6.3.4 to 6.3.5', ago(210)),
-    squadron(45, on(1, 17, 42)),
     human('ines', 'fix: typo in the onboarding email', on(1, 16, 5)),
-    squadron(43, on(1, 11, 18)),
     human('maya', 'chore: update Squadron', on(1, 9, 2)),
-    squadron(41, on(2, 15, 27)),
     human('tom', 'ci: cache the Playwright browsers', on(2, 10, 48)),
-    squadron(39, on(3, 18, 3)),
     human('ines', 'design: new empty state for the pantry', on(3, 14, 21)),
     human('maya', 'docs: describe the meal plan sharing rules', on(3, 9, 37)),
-    squadron(36, on(4, 16, 54)),
-    squadron(34, on(5, 12, 9)),
     human('tom', 'refactor: extract the unit conversion table', on(5, 10, 31)),
-    squadron(31, on(6, 17, 15)),
     human('ines', 'feat: seasonal recipe collection for autumn', on(6, 11, 2)),
+    human('maya', 'chore: update Squadron', on(12, 9, 12)),
+    human('tom', 'fix: flaky timer test on CI', on(18, 16, 40)),
+    human('ines', 'design: recipe card spacing', on(22, 11, 5)),
   ]
+  return [...squadron, ...people].sort((a, b) => b.at - a.at)
 }
 
 // ---------- docs ----------

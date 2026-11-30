@@ -21,6 +21,7 @@ import {
 } from '../store'
 import type { Issue } from '../types'
 import { STATUS_META, duration, labelText, labelTone, modelText, needsAnswers, renderMarkdown, retryLabel, timeAgo } from '../utils'
+import AiUnitsCard from './AiUnitsCard.vue'
 import SquadronComment from './SquadronComment.vue'
 
 // Read-only overview: every change to the issue itself goes through the full-screen editor.
@@ -217,6 +218,8 @@ function runTone(conclusion: string | null) {
             <div><dt>Agent</dt><dd><span v-if="issue.pr.agent" class="label tone-agent">{{ labelText(`agent:${issue.pr.agent}`) }}</span><span v-else class="muted">none</span></dd></div>
           </dl>
         </section>
+
+        <AiUnitsCard v-if="issue.aiUnits" :units="issue.aiUnits" />
       </template>
 
       <!-- ACTIVITY -->

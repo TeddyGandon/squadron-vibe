@@ -43,6 +43,7 @@ Labels you add with your own token trigger workflows, so queueing an issue here 
 - **Issue editor** (full screen): the same form for new issues and edits, built from Squadron's Feature, Technical task, and Bug report forms; an issue not written with one of them is edited as free text. The form is on the left. On the right, Squadron's comments on the issue and its pull request are on top (newest first, when editing), and the repository's docs below; on a phone they become Form, Squadron, and Docs tabs. **Reference** in the docs panel adds a link to the open page in the field edited last. `Ctrl+Enter` saves, `Esc` cancels.
 - **Locked issues**: only backlog issues (no Squadron status) can be edited. Once an issue is queued (`status:todo`), worked on by an agent (`refinement`, `in-progress`, `review`, `testing`), or done, its body, title, and directives are frozen, because they are what the agents read; remove a queued issue from the queue to edit it. An issue sent back by the requirements check, or whose coder run failed before opening a pull request, loses its status and can be edited again. Closing is only refused while an agent works on the issue. The app never closes pull requests.
 - **Timeline**: the latest 300 commits on the default branch, grouped by day. A commit that integrates an issue through Squadron (the squash merge of its `squadron/issue-<n>` pull request) is shown as that issue, with its pull request and no person; clicking it opens the issue. Other commits show who made them. Filter by All, Squadron, or Other commits.
+- **AI Units**: a relative score of the AI work Squadron's agents spent, not a bill. Each agent step counts when its status label is added: Refinement 1, Coding 3 (each fix round after a failed review or test too), Review 2, Testing 2. The sum is multiplied by the cost tier of the issue's model directive: low ×1, medium ×2, high ×3, and ×2 without a model directive (Copilot's default model). The **AI Units** screen shows the units per day (each step counts on the day it started; chart or table) and per issue, over 7, 30, or 90 days, with the share spent on fix rounds. The issue overview ends with the issue's AI Units card: total, formula, and each step. Units are computed at each sync from the label events; a done issue's units are computed once and then kept with the cached issues (**Final**), while other issues show their units **so far**. A done issue whose label events are older than the latest 300 shows 0.
 - **Docs**: the Markdown files under the repository's `docs/` folder on the default branch, with a page tree, links between pages, and a full-text search (case and accent insensitive; every word must match).
 - **Directives**: the model list comes from the repository's `.github/squadron-models.txt`.
 
@@ -73,10 +74,11 @@ Back online, the pending changes are sent in order before the next sync. A chang
 
 The board refreshes every 30 seconds while the tab is visible (conditional requests, so unchanged data does not count against the rate limit). The sync button in the top bar shows the last refresh and reloads everything, docs included.
 
-Deep links: `?project=owner/name&issue=42`, `&edit=42` opens the editor, `&new` the new issue form, `&add-repo` the add repository form, and `&view=docs&doc=docs/page.md&q=words` the docs with a page and a search, and `&view=timeline` the timeline. Keyboard: `n` opens the new issue form, `Esc` closes the overview.
+Deep links: `?project=owner/name&issue=42`, `&edit=42` opens the editor, `&new` the new issue form, `&add-repo` the add repository form, and `&view=docs&doc=docs/page.md&q=words` the docs with a page and a search, `&view=timeline` the timeline, and `&view=ai-units` the AI Units. Keyboard: `n` opens the new issue form, `Esc` closes the overview.
 
 ## Limits
 
+- AI Units come from status label events: a sync reads the latest 300 label events of the repository, so the units of an issue done long ago may be incomplete or 0.
 - A sync reads the 500 most recently updated issues, 300 pull requests, 500 comments, 300 label events, 100 workflow runs, and 300 commits, and up to 150 docs pages.
 - Issue forms are Squadron's built-in forms; changes to `.github/ISSUE_TEMPLATE` in a repository are not read.
 
@@ -85,6 +87,7 @@ Deep links: `?project=owner/name&issue=42`, `&edit=42` opens the editor, `&new` 
 - `src/github.ts`: the GitHub REST client (token, pagination, ETags, readable errors).
 - `src/sync.ts`: loads a repository and turns API responses into the board's data (statuses, directives, pull requests by branch, Squadron comments by prefix, events, runs, docs, models).
 - `src/store.ts`: app state, stored repositories, periodic refresh, offline mode and pending changes, and every action performed with the API.
+- `src/aiUnits.ts`: the AI Units weights, multipliers, and calculation.
 - `src/cache.ts`: the IndexedDB cache of each repository's synced data.
 - `src/backup.ts`: export and import of the app's data.
 - `electron/`: the desktop app's main process and icon.
@@ -92,5 +95,5 @@ Deep links: `?project=owner/name&issue=42`, `&edit=42` opens the editor, `&new` 
 - `src/data/templates.ts`: the issue forms, the body builder, and the parser that reads a body back into form values.
 - `src/data/docs.ts`: docs page titles.
 - `src/utils.ts`: Markdown rendering, documentation search and highlighting, status helpers.
-- `src/components/`: `OnboardingView`, `AddRepoForm`, `AddRepoDialog`, `TokenDialog`, `TopBar`, `PipelineStrip`, `BoardView`, `IssueCard`, `IssueDrawer` (overview), `IssueEditor`, `SquadronComment`, `DocsView`, `DocsPanel`, `TimelineView`, `OptionsDialog`.
+- `src/components/`: `OnboardingView`, `AddRepoForm`, `AddRepoDialog`, `TokenDialog`, `TopBar`, `PipelineStrip`, `BoardView`, `IssueCard`, `IssueDrawer` (overview), `IssueEditor`, `SquadronComment`, `DocsView`, `DocsPanel`, `TimelineView`, `AiUnitsView`, `AiUnitsCard`, `OptionsDialog`.
 - `src/styles.css`: design tokens and shared components from the Squadron landing page.

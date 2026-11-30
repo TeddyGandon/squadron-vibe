@@ -69,6 +69,7 @@ function remove() {
         <button type="button" :aria-pressed="state.view === 'issues'" @click="state.view = 'issues'">Issues</button>
         <button type="button" :aria-pressed="state.view === 'docs'" @pointerenter="prefetch('docs')" @focus="prefetch('docs')" @click="state.view = 'docs'">Docs</button>
         <button type="button" :aria-pressed="state.view === 'timeline'" @pointerenter="prefetch('timeline')" @focus="prefetch('timeline')" @click="state.view = 'timeline'">Timeline</button>
+        <button type="button" :aria-pressed="state.view === 'ai-units'" @click="state.view = 'ai-units'">AI Units</button>
       </nav>
 
       <label v-if="state.view === 'issues'" class="search">

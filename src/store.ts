@@ -109,6 +109,8 @@ function readOutbox(): Record<string, PendingChange[]> {
 
 // ---------- theme ----------
 
+export type View = 'issues' | 'docs' | 'timeline' | 'ai-units'
+
 export type Theme = 'squadron' | 'dracula'
 const THEME_KEY = 'squadron-ide:theme'
 function loadTheme(): Theme {
@@ -137,7 +139,7 @@ export const state = reactive({
   projectId: restored[0]?.id ?? '',
   selected: null as number | null,
   query: '',
-  view: 'issues' as 'issues' | 'docs' | 'timeline',
+  view: 'issues' as View,
   /** The full-screen issue form: a new issue, or an edit of an existing one. */
   editor: null as null | { mode: 'new' } | { mode: 'edit'; number: number },
   addingRepo: false,

@@ -9,6 +9,7 @@ import OnboardingView from './components/OnboardingView.vue'
 import PipelineStrip from './components/PipelineStrip.vue'
 import OptionsDialog from './components/OptionsDialog.vue'
 import TimelineView from './components/TimelineView.vue'
+import AiUnitsView from './components/AiUnitsView.vue'
 import TokenDialog from './components/TokenDialog.vue'
 import TopBar from './components/TopBar.vue'
 import { DEMO } from './demo'
@@ -40,10 +41,10 @@ function onKey(event: KeyboardEvent) {
   }
 }
 
-// Deep links: ?project=owner/name&issue=42, &edit=42, &new, &add-repo, &view=docs&doc=docs/x.md&q=words
+// Deep links: ?project=owner/name&issue=42, &edit=42, &new, &add-repo, &view=docs&doc=docs/x.md&q=words, &view=timeline, &view=ai-units
 const params = new URLSearchParams(location.search)
 if (state.projects.some((p) => p.id === params.get('project'))) state.projectId = params.get('project')!
-if (params.get('view') === 'docs' || params.get('view') === 'timeline') state.view = params.get('view') as 'docs' | 'timeline'
+if (['docs', 'timeline', 'ai-units'].includes(params.get('view') ?? '')) state.view = params.get('view') as 'docs' | 'timeline' | 'ai-units'
 const initialDoc = params.get('doc')
 const initialQuery = params.get('q') ?? ''
 if (params.get('issue')) state.selected = Number(params.get('issue'))
@@ -67,8 +68,8 @@ watchEffect(() => {
   if (DEMO) url.searchParams.set('demo', '')
   if (hasProject.value) {
     url.searchParams.set('project', project.value.id)
-    if (state.view === 'timeline') {
-      url.searchParams.set('view', 'timeline')
+    if (state.view === 'timeline' || state.view === 'ai-units') {
+      url.searchParams.set('view', state.view)
     } else if (state.view === 'docs') {
       url.searchParams.set('view', 'docs')
       if (docPath.value) url.searchParams.set('doc', docPath.value)
@@ -137,6 +138,9 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
       </template>
       <main v-else-if="state.view === 'timeline'" class="workspace">
         <TimelineView class="workspace__board" />
+      </main>
+      <main v-else-if="state.view === 'ai-units'" class="workspace">
+        <AiUnitsView class="workspace__board" />
       </main>
       <main v-else class="workspace">
         <DocsView class="workspace__board" :initial-path="initialDoc" :initial-query="initialQuery" @open="docPath = $event" />

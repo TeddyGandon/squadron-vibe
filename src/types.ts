@@ -89,6 +89,33 @@ export interface Issue {
   runs: Run[]
   /** Changed offline (or not sent yet): some changes wait in the pending changes. */
   pending?: boolean
+  /**
+   * AI Units used by Squadron's agents on this issue (see aiUnits.ts); null when no agent step
+   * is known. Absent in caches written before AI Units existed.
+   */
+  aiUnits?: AiUnits | null
+}
+
+/** An agent step, from the status label Squadron adds when the step starts. */
+export type AiStep = 'refinement' | 'coding' | 'review' | 'testing'
+
+export interface AiUnits {
+  /** Steps in order, with their units before the model multiplier. `fix`: a coding step after the first one. */
+  steps: { step: AiStep; at: number; units: number; fix: boolean }[]
+  /** Sum of the step units. */
+  base: number
+  /** The model directive when the units were computed (null: Copilot's default model). */
+  model: string | null
+  tier: Cost | null
+  multiplier: number
+  /** base × multiplier. */
+  total: number
+  fixRounds: number
+  /**
+   * Computed once the issue was done: kept as is by later syncs (and in the cache) instead of
+   * being computed again.
+   */
+  final: boolean
 }
 
 /** A commit on the default branch. */

@@ -1,4 +1,5 @@
 import { GitHubError, repoPath, type Client } from './github'
+import { aiUnitsAfterSync, type StatusAdded } from './aiUnits'
 import { templateFromTitle } from './data/templates'
 import { isSquadronLabel, labelText } from './utils'
 import type { Agent, Commit, Doc, EntryKind, Issue, Model, Project, PullRequest, Run, Status, TimelineEntry } from './types'
@@ -285,11 +286,17 @@ export async function syncProject(client: Client, project: Project): Promise<voi
     })
   }
 
+  // Status labels added to each issue: the agent steps behind its AI Units.
+  const statusHistory = new Map<number, StatusAdded[]>()
   for (const e of ghEvents) {
     if (!e.issue) continue
     const number = e.issue.number
     const onPullRequest = issueOfPull.has(number) ? number : undefined
     const issueNumber = onPullRequest ? issueOfPull.get(number)! : number
+    const status = e.label?.name.startsWith('status:') ? (e.label.name.slice(7) as Status) : null
+    if (e.event === 'labeled' && !onPullRequest && status && STATUSES.includes(status)) {
+      statusHistory.set(issueNumber, [...(statusHistory.get(issueNumber) ?? []), { status, at: time(e.created_at) }])
+    }
     // Worded without the person who acted: the app shows no assignee, author, or actor.
     const where = onPullRequest ? ` on #${onPullRequest}` : ''
     let body: string | null = null
@@ -323,14 +330,20 @@ export async function syncProject(client: Client, project: Project): Promise<voi
     runs.set(issueNumber, list)
   }
 
+  // AI Units of done issues are computed once and kept (they are cached with the issues).
+  const previous = new Map(project.issues.map((i) => [i.number, i]))
   project.issues = ghIssues
     .filter((i) => !i.pull_request)
-    .map((i): Issue => ({
-      ...toIssue(i, models),
-      pr: pulls.get(i.number) ?? null,
-      timeline: (timelines.get(i.number) ?? []).sort((a, b) => a.at - b.at),
-      runs: (runs.get(i.number) ?? []).sort((a, b) => a.at - b.at),
-    }))
+    .map((i): Issue => {
+      const issue = toIssue(i, models)
+      return {
+        ...issue,
+        pr: pulls.get(i.number) ?? null,
+        timeline: (timelines.get(i.number) ?? []).sort((a, b) => a.at - b.at),
+        runs: (runs.get(i.number) ?? []).sort((a, b) => a.at - b.at),
+        aiUnits: aiUnitsAfterSync(issue, previous.get(i.number), statusHistory.get(i.number) ?? [], models),
+      }
+    })
 }
 
 /**
