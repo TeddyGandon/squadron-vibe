@@ -11,7 +11,8 @@
     "build": "vue-tsc --noEmit && vite build",
     "preview": "vite preview",
     "app": "npm run build && electron .",
-    "dist:win": "npm run build && electron-builder --win portable --publish never"
+    "dist:win": "npm run build && electron-builder --win portable --publish never",
+    "screenshots": "npm run build && electron scripts/screenshots.cjs"
   },
   "devDependencies": {
     "@vitejs/plugin-vue": "^5.2.4",

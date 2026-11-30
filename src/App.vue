@@ -11,6 +11,7 @@ import OptionsDialog from './components/OptionsDialog.vue'
 import TimelineView from './components/TimelineView.vue'
 import TokenDialog from './components/TokenDialog.vue'
 import TopBar from './components/TopBar.vue'
+import { DEMO } from './demo'
 import { openEditor, pending, project, refreshScreen, removeProject, selectedIssue, state } from './store'
 import { timeAgo } from './utils'
 
@@ -63,6 +64,7 @@ watch(
 watchEffect(() => {
   const url = new URL(location.href)
   url.search = ''
+  if (DEMO) url.searchParams.set('demo', '')
   if (hasProject.value) {
     url.searchParams.set('project', project.value.id)
     if (state.view === 'timeline') {

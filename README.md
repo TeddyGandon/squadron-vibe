@@ -6,7 +6,18 @@ A Vue 3 app to manage the issues of repositories that use Squadron. It talks to 
 npm install
 npm run dev      # http://localhost:5173
 npm run build    # type-check and build to dist/
+npm run app      # build and open the desktop app (Electron)
+npm run dist:win # build the portable Windows executable: release/Squadron-Vibe.exe
+npm run screenshots # build and capture screenshots/*.png from the demo data
 ```
+
+**Demo mode**: add `?demo` to the URL (for example `http://localhost:5173/?demo`) to open a fake repository, `acme/pantry` (`src/demo.ts`), with issues, Squadron comments, docs, and commits. Nothing is loaded from or sent to GitHub, and nothing is stored in the browser.
+
+## Desktop app and releases
+
+The desktop app is the same build wrapped in Electron (`electron/main.cjs`): the page has no Node access, links open in the default browser, and only one window runs at a time. Its icon is the Squadron logo (`electron/icon.png`, rendered from `public/mark.svg`). The executable is portable (no installer) and not code-signed, so Windows SmartScreen may ask for confirmation on first launch.
+
+`.github/workflows/release.yml` publishes it: on every push to `main` (each merge), it builds the executable on a Windows runner, tags the commit `v-1`, `v-2`, `v-3`, and so on (the next number after the highest existing `v-<n>` tag), and creates a GitHub release with `Squadron-Vibe-v-<n>.exe` attached. The tag is only created once the build succeeds. GitHub only runs workflows from the repository root's `.github/workflows`, so this applies when this folder is the root of its own repository.
 
 ## Connecting a repository
 
@@ -44,7 +55,21 @@ The app only shows Squadron's labels, by name: `status:todo` is **Queued**, `sta
 The gear button (top bar, or top right of the onboarding screen) opens the options:
 
 - **Theme**: Squadron (default) or Dracula, remembered in this browser. Dracula is a darker take on the Dracula palette, and flat: no background art, gradients, glows, shadows, or blur. Themes only redefine the CSS variables in `src/styles.css`.
-- **Reset Squadron Vibe**: after a confirmation, forgets everything the app stored in this browser (repositories and tokens, theme, folded columns, backlog order, timeline filter) and restarts on the onboarding screen. Nothing changes on GitHub.
+- **Offline**: the **Work offline** switch (see Offline mode).
+- **Backup**: **Export data** downloads a JSON file with everything the app keeps in this browser (repositories, cached data, pending changes, preferences). Tokens are left out unless **Include tokens** is on (the file then holds them in plain text). **Import data…** checks a backup file, shows what it contains, and after a confirmation replaces the app's data with it and restarts; repositories exported without a token must be added again with a token (their cached data is kept).
+- **Reset Squadron Vibe**: after a confirmation, forgets everything the app stored in this browser (repositories and tokens, the cache, pending changes, theme, folded columns, backlog order, timeline filter) and restarts on the onboarding screen. Nothing changes on GitHub.
+
+## Offline mode
+
+Everything synced (issues, comments, pull requests, runs, commits, docs, models) is cached in this browser (IndexedDB, never the tokens), shown at once on start, and replaced by every sync.
+
+The app is offline when **Work offline** is on in the options, or when GitHub cannot be reached (it keeps trying every 30 seconds and when the network comes back). Offline:
+
+- The board shows the cached data, with a banner saying when it was synced.
+- New issues, edits (title, body, directives), comments, and closing or reopening are applied on screen and kept as pending changes (saved across restarts). Issues with pending changes show **Pending sync**; a new issue shows as **New** until GitHub numbers it.
+- Queueing an issue is not available (nor removing it from the queue or retrying), and a new issue is never created queued. Adding a repository or changing a token also needs a connection.
+
+Back online, the pending changes are sent in order before the next sync. A change GitHub would no longer accept (for example editing an issue that has been queued since) is reported and dropped.
 
 The board refreshes every 30 seconds while the tab is visible (conditional requests, so unchanged data does not count against the rate limit). The sync button in the top bar shows the last refresh and reloads everything, docs included.
 
@@ -59,7 +84,11 @@ Deep links: `?project=owner/name&issue=42`, `&edit=42` opens the editor, `&new` 
 
 - `src/github.ts`: the GitHub REST client (token, pagination, ETags, readable errors).
 - `src/sync.ts`: loads a repository and turns API responses into the board's data (statuses, directives, pull requests by branch, Squadron comments by prefix, events, runs, docs, models).
-- `src/store.ts`: app state, stored repositories, periodic refresh, and every action performed with the API.
+- `src/store.ts`: app state, stored repositories, periodic refresh, offline mode and pending changes, and every action performed with the API.
+- `src/cache.ts`: the IndexedDB cache of each repository's synced data.
+- `src/backup.ts`: export and import of the app's data.
+- `electron/`: the desktop app's main process and icon.
+- `.github/workflows/release.yml`: the Windows release pipeline.
 - `src/data/templates.ts`: the issue forms, the body builder, and the parser that reads a body back into form values.
 - `src/data/docs.ts`: docs page titles.
 - `src/utils.ts`: Markdown rendering, documentation search and highlighting, status helpers.

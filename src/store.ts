@@ -1,5 +1,6 @@
 import { computed, reactive, watch } from 'vue'
 import { clearCache, deleteCache, loadCache, saveCache } from './cache'
+import { DEMO, demoProject } from './demo'
 import { buildBody, templateById, templateFromTitle } from './data/templates'
 import { GitHubError, createClient, repoPath, type Client } from './github'
 import { fetchRepo, syncDocs, syncProject, syncTimeline, toIssue, type GhIssue } from './sync'
@@ -80,9 +81,12 @@ function newProject(saved: SavedRepo): Project {
   }
 }
 
-const restored = [...read(() => localStorage), ...read(() => sessionStorage)]
-  .filter((r, i, all) => all.findIndex((o) => `${o.owner}/${o.name}`.toLowerCase() === `${r.owner}/${r.name}`.toLowerCase()) === i)
-  .map(newProject)
+// Demo mode (`?demo`): one fake repository, never synced, cached, or stored (see demo.ts).
+const restored = DEMO
+  ? [demoProject()]
+  : [...read(() => localStorage), ...read(() => sessionStorage)]
+      .filter((r, i, all) => all.findIndex((o) => `${o.owner}/${o.name}`.toLowerCase() === `${r.owner}/${r.name}`.toLowerCase()) === i)
+      .map(newProject)
 
 // ---------- pending changes (outbox) ----------
 
@@ -153,6 +157,7 @@ export const offline = computed(() => state.workOffline || state.connectionLost)
 watch(
   () => state.projects.map((p) => ({ owner: p.owner, name: p.name, token: p.token, remember: p.remember })),
   (repos) => {
+    if (DEMO) return
     write(() => localStorage, repos.filter((r) => r.remember))
     write(() => sessionStorage, repos.filter((r) => !r.remember))
   },
@@ -161,6 +166,7 @@ watch(
 watch(
   () => state.outbox,
   (outbox) => {
+    if (DEMO) return
     try {
       const kept = Object.fromEntries(Object.entries(outbox).filter(([, changes]) => changes.length))
       if (Object.keys(kept).length) localStorage.setItem(OUTBOX_KEY, JSON.stringify(kept))
@@ -291,6 +297,7 @@ function fail(error: unknown) {
 const isNetworkError = (error: unknown) => error instanceof GitHubError && error.status === 0
 
 function cacheProject(p: Project) {
+  if (DEMO) return
   void saveCache({
     id: p.id,
     at: p.sync.at,
@@ -308,6 +315,7 @@ function cacheProject(p: Project) {
 
 /** Shows the cached data of a repository, if any (on start, before the first sync). */
 async function restoreCache(p: Project) {
+  if (DEMO) return
   const cached = await loadCache(p.id)
   if (!cached || p.sync.at !== null) return
   Object.assign(p, {
@@ -396,7 +404,7 @@ let failures = 0
  * working offline.
  */
 export function refresh(p: Project | undefined = project.value, reason: Reason = 'user'): Promise<void> {
-  if (!p) return Promise.resolve()
+  if (!p || DEMO) return Promise.resolve()
   if (state.workOffline) {
     if (p.sync.at === null) {
       p.sync = { state: 'error', error: 'Working offline, and nothing is cached for this repository yet. Turn off "Work offline" in the options to load it.', at: null }
@@ -434,7 +442,7 @@ export function refresh(p: Project | undefined = project.value, reason: Reason =
  * and caches it. Skipped when checked less than `maxAge` ago.
  */
 function refreshPart(p: Project | undefined, part: 'docs' | 'timeline', reason: Reason, maxAge: number): Promise<void> {
-  if (!p || state.workOffline) return Promise.resolve()
+  if (!p || state.workOffline || DEMO) return Promise.resolve()
   const sync = part === 'docs' ? p.docsSync : p.commitsSync
   if (sync.head !== null && sync.checkedAt !== null && Date.now() - sync.checkedAt < maxAge) return Promise.resolve()
   return single(p, part, reason, async () => {
@@ -486,7 +494,7 @@ function pollDelay(): number {
 
 function schedulePoll(delay = pollDelay()) {
   clearTimeout(pollTimer)
-  if (document.visibilityState !== 'visible' || state.workOffline || !project.value) return
+  if (document.visibilityState !== 'visible' || state.workOffline || !project.value || DEMO) return
   pollTimer = setTimeout(async () => {
     await refreshScreen(project.value, 'background')
     schedulePoll()
@@ -503,6 +511,7 @@ function syncIfStale() {
 
 /** Runs a pipeline action (labels that start Squadron), then syncs. Needs a connection. */
 async function act(p: Project, action: (c: Client, base: string) => Promise<unknown>) {
+  if (DEMO) return
   if (offline.value) {
     state.notice = { tone: 'info', text: 'This needs a connection to GitHub: it is not available offline.' }
     return
@@ -544,6 +553,7 @@ async function remoteStatus(c: Client, base: string, number: number): Promise<St
  * dropped; a lost connection stops here and keeps the rest for later.
  */
 async function flush(p: Project): Promise<void> {
+  if (DEMO) return
   if (offline.value && !state.connectionLost) return
   if (flushing.has(p.id) || !(state.outbox[p.id]?.length)) return
   flushing.add(p.id)
