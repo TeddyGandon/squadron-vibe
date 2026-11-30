@@ -11,7 +11,13 @@ const waiting = computed(() => project.value.issues.filter(needsYou).length)
 </script>
 
 <template>
-  <section class="strip" aria-label="Pipeline">
+  <section class="strip" aria-label="Search and pipeline">
+    <label class="search">
+      <span class="visually-hidden">Search issues</span>
+      <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M10.68 11.74a6 6 0 1 1 1.06-1.06l3.04 3.04a.75.75 0 1 1-1.06 1.06ZM11.5 7a4.5 4.5 0 1 0-9 0 4.5 4.5 0 0 0 9 0Z" /></svg>
+      <input v-model="state.query" type="search" :placeholder="`Search ${project.name} issues`" />
+    </label>
+
     <div class="strip__block strip__pipeline">
       <p class="kicker">Pipeline</p>
       <button v-if="holder" class="now" type="button" @click="state.selected = holder.number">
@@ -49,6 +55,23 @@ const waiting = computed(() => project.value.issues.filter(needsYou).length)
 }
 .strip__block { display: flex; align-items: center; gap: 0.75rem; min-width: 0; }
 .strip__pipeline { flex: 1; }
+.search {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex: 0 1 340px;
+  min-width: 200px;
+  height: 38px;
+  padding: 0 0.85rem;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--well) 45%, transparent);
+  color: var(--muted);
+}
+.search:focus-within { border-color: color-mix(in srgb, var(--sky) 55%, transparent); }
+.search input { flex: 1; min-width: 0; border: none; background: transparent; color: var(--text); font-size: 0.86rem; }
+.search input:focus { outline: none; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 .now {
   display: inline-flex;
   align-items: center;
@@ -76,6 +99,7 @@ const waiting = computed(() => project.value.issues.filter(needsYou).length)
 .stats dd { margin: 0; font-size: 1.15rem; font-weight: 900; color: var(--strong); line-height: 1.2; }
 .stats .alert dd { color: var(--rose); }
 @media (max-width: 860px) {
+  .search { flex-basis: 100%; }
   .strip__pipeline { flex-basis: 100%; }
   .stats { width: 100%; justify-content: space-between; }
   .stats div { text-align: left; }

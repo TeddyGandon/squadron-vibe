@@ -155,13 +155,18 @@ export function renderMarkdown(md: string, options: { doc?: boolean } = {}): str
     if (list) out.push(`</${list}>`)
     list = null
   }
+  // Issue code blocks wrap long lines and number them (numbers are CSS, so they are not copied).
+  const codeBlock = (lines: string[]) =>
+    doc
+      ? `<pre><code>${escape(lines.join('\n'))}</code></pre>`
+      : `<pre class="code-lines"><code>${lines.map((l) => `<span class="line">${escape(l)}</span>`).join('')}</code></pre>`
   // HTML comments are invisible on GitHub (Squadron uses them as markers): drop them.
   const lines = md.replace(/<!--[\s\S]*?-->/g, '').replace(/\r\n/g, '\n').split('\n')
   for (let index = 0; index < lines.length; index++) {
     const line = lines[index]
     if (line.startsWith('```')) {
       if (code) {
-        out.push(`<pre><code>${escape(code.join('\n'))}</code></pre>`)
+        out.push(codeBlock(code))
         code = null
       } else {
         closeList()
@@ -205,7 +210,7 @@ export function renderMarkdown(md: string, options: { doc?: boolean } = {}): str
     }
   }
   closeList()
-  if (code) out.push(`<pre><code>${escape((code as string[]).join('\n'))}</code></pre>`)
+  if (code) out.push(codeBlock(code))
   return out.join('')
 }
 

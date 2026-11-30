@@ -314,6 +314,14 @@ function issues(): Issue[] {
         expected: '"Basmati rice: time is up".',
         steps: '1. Start a timer in "Pasta sauce".\n2. Start a timer in "Basmati rice".\n3. Wait for the rice timer.',
         acceptance_criteria: '- [ ] Each notification names its own recipe.\n- [ ] A regression test covers two timers.',
+        logs: [
+          '```',
+          '[timers] scheduled id=t_81f2 recipe="Pasta sauce" in=900s',
+          '[timers] scheduled id=t_c09a recipe="Basmati rice" in=720s',
+          '[notify] fired id=t_c09a title="Pasta sauce: time is up" body="Your timer for Pasta sauce is done. Open the recipe to see the next step." tag=timer channel=cooking',
+          "TypeError: Cannot read properties of undefined (reading 'recipeName') at TimerStore.lookup (src/app/timers/store.ts:42:31) at NotificationService.fire (src/app/notify/service.ts:88:17)",
+          '```',
+        ].join('\n'),
       }),
     }),
   )
