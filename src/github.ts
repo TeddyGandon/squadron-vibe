@@ -19,11 +19,17 @@ interface Cached {
   link: string | null
 }
 
+export interface RequestOptions {
+  raw?: boolean
+  /** `X-GitHub-Api-Version`, for endpoints only newer versions have (issue artifacts). */
+  apiVersion?: string
+}
+
 export interface Client {
-  get<T>(path: string, options?: { raw?: boolean }): Promise<T>
+  get<T>(path: string, options?: RequestOptions): Promise<T>
   /** Follows `Link: rel="next"` up to maxPages pages and concatenates the arrays. */
   paginate<T>(path: string, maxPages?: number): Promise<T[]>
-  send<T>(method: 'POST' | 'PATCH' | 'PUT' | 'DELETE', path: string, body?: unknown): Promise<T>
+  send<T>(method: 'POST' | 'PATCH' | 'PUT' | 'DELETE', path: string, body?: unknown, options?: RequestOptions): Promise<T>
 }
 
 /** Explains an API failure in terms of what the user can fix. */
@@ -40,11 +46,11 @@ export function createClient(token: string): Client {
   // Conditional requests: a 304 answer does not count against the rate limit.
   const cache = new Map<string, Cached>()
 
-  async function request(method: string, path: string, body?: unknown, raw = false) {
+  async function request(method: string, path: string, body?: unknown, raw = false, apiVersion = '2022-11-28') {
     const url = path.startsWith('http') ? path : `${API}${path}`
     const headers: Record<string, string> = {
       Accept: raw ? 'application/vnd.github.raw' : 'application/vnd.github+json',
-      'X-GitHub-Api-Version': '2022-11-28',
+      'X-GitHub-Api-Version': apiVersion,
     }
     if (token) headers.Authorization = `Bearer ${token}`
     // Raw file contents are cached apart from JSON answers for the same URL.
@@ -84,8 +90,8 @@ export function createClient(token: string): Client {
   }
 
   return {
-    async get<T>(path: string, options: { raw?: boolean } = {}) {
-      return (await request('GET', path, undefined, options.raw)).data as T
+    async get<T>(path: string, options: RequestOptions = {}) {
+      return (await request('GET', path, undefined, options.raw, options.apiVersion)).data as T
     },
     async paginate<T>(path: string, maxPages = 5) {
       const all: T[] = []
@@ -97,8 +103,8 @@ export function createClient(token: string): Client {
       }
       return all
     },
-    async send<T>(method: 'POST' | 'PATCH' | 'PUT' | 'DELETE', path: string, body?: unknown) {
-      return (await request(method, path, body)).data as T
+    async send<T>(method: 'POST' | 'PATCH' | 'PUT' | 'DELETE', path: string, body?: unknown, options: RequestOptions = {}) {
+      return (await request(method, path, body, false, options.apiVersion)).data as T
     },
   }
 }

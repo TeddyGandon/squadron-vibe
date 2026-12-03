@@ -70,6 +70,21 @@ export interface Run {
   url: string
 }
 
+/** A GitHub issue artifact (public preview), as the app keeps it. */
+export interface IssueArtifact {
+  number: number
+  name: string
+  type: string
+  /** The image of an artifact Squadron Vibe made from a picture (`data:` URL), else null. */
+  image: string | null
+  /** GitHub's rendering, for Markdown artifacts; null for images and HTML. */
+  bodyHtml: string | null
+  /** The raw content, except for images (kept small in the cache). */
+  body: string
+  url: string | null
+  createdAt: number | null
+}
+
 export interface Issue {
   number: number
   title: string
@@ -96,6 +111,8 @@ export interface Issue {
    * is known. Absent in caches written before AI Units existed.
    */
   aiUnits?: AiUnits | null
+  /** The issue's artifacts, loaded by the sync (open issues each time, closed ones by Sync all). */
+  artifacts?: IssueArtifact[]
 }
 
 /** An agent step, from the status label Squadron adds when the step starts. */

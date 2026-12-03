@@ -2,7 +2,7 @@ import { GitHubError, repoPath, type Client } from './github'
 import { aiUnitsAfterSync, type StatusAdded } from './aiUnits'
 import { templateFromTitle } from './data/templates'
 import { isSquadronLabel, labelText } from './utils'
-import type { Agent, Commit, Doc, EntryKind, Issue, Model, Project, PullRequest, Run, Status, TimelineEntry } from './types'
+import type { Agent, Commit, Doc, EntryKind, Issue, IssueArtifact, Model, Project, PullRequest, Run, Status, TimelineEntry } from './types'
 
 // Turns GitHub API responses into the board's data. A sync makes a handful of repository-wide
 // calls (issues, pull requests, comments, label events, runs, commits) instead of calls per issue, and
@@ -80,6 +80,49 @@ export interface SyncOptions {
   full?: boolean
 }
 const pages = (limit: number, options: SyncOptions) => (options.full ? Infinity : limit)
+
+/** Issue artifacts only exist in this API version. */
+export const ARTIFACTS_API = '2026-03-10'
+
+interface GhArtifact {
+  number: number
+  name: string
+  type: string
+  body: string
+  body_html: string | null
+  html_url?: string
+  created_at: string | null
+}
+
+/** The image of an HTML artifact Squadron Vibe made from a picture (see imageArtifactHtml). */
+const ARTIFACT_IMAGE = /<img src="(data:image\/(?:png|jpeg|gif|webp|svg\+xml);base64,[A-Za-z0-9+/=]+)"/
+
+/** An issue's artifacts. The client keeps ETags, so an unchanged list costs no rate limit. */
+export async function fetchArtifacts(client: Client, owner: string, name: string, issueNumber: number): Promise<IssueArtifact[]> {
+  const list = await client.get<GhArtifact[]>(`${repoPath(owner, name)}/issues/${issueNumber}/artifacts?per_page=100`, { apiVersion: ARTIFACTS_API })
+  return list.map((a) => {
+    const image = a.type === 'embedded_html' && a.body.startsWith('<!-- squadron-image ') ? a.body.match(ARTIFACT_IMAGE)?.[1] ?? null : null
+    return {
+      number: a.number,
+      name: a.name,
+      type: a.type,
+      image,
+      bodyHtml: a.type === 'embedded_html' ? null : a.body_html,
+      body: image ? '' : a.body,
+      url: a.html_url ?? null,
+      createdAt: a.created_at ? time(a.created_at) : null,
+    }
+  })
+}
+
+/** Runs `task` on every item, at most `limit` at a time. */
+async function eachLimited<T>(items: T[], limit: number, task: (item: T) => Promise<void>) {
+  let next = 0
+  const worker = async () => {
+    while (next < items.length) await task(items[next++])
+  }
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker))
+}
 
 /** Checks that the token can read the repository, and returns its details. */
 export async function fetchRepo(client: Client, owner: string, name: string): Promise<GhRepo> {
@@ -342,7 +385,8 @@ export async function syncProject(client: Client, project: Project, options: Syn
   // AI Units of done issues are computed once and kept (they are cached with the issues), except
   // by a full sync, which computes them again from the whole label history.
   const previous = new Map<number, Issue>(options.full ? [] : project.issues.map((i) => [i.number, i]))
-  project.issues = ghIssues
+  const cachedArtifacts = new Map(project.issues.map((i) => [i.number, i.artifacts]))
+  const issues = ghIssues
     .filter((i) => !i.pull_request)
     .map((i): Issue => {
       const issue = toIssue(i, models)
@@ -352,8 +396,25 @@ export async function syncProject(client: Client, project: Project, options: Syn
         timeline: (timelines.get(i.number) ?? []).sort((a, b) => a.at - b.at),
         runs: (runs.get(i.number) ?? []).sort((a, b) => a.at - b.at),
         aiUnits: aiUnitsAfterSync(issue, previous.get(i.number), statusHistory.get(i.number) ?? [], models),
+        // The cached ones, until loaded again below (closed issues keep theirs, except on a full sync).
+        artifacts: cachedArtifacts.get(i.number),
       }
     })
+
+  // Artifacts: one request per issue (GitHub has no repository-wide list), so only open issues,
+  // or every issue on a full sync. A failure keeps what the issue had: the API is a preview.
+  await eachLimited(
+    issues.filter((i) => options.full || i.state === 'open'),
+    6,
+    async (issue) => {
+      try {
+        issue.artifacts = await fetchArtifacts(client, project.owner, project.name, issue.number)
+      } catch {
+        // Keep the cached artifacts.
+      }
+    },
+  )
+  project.issues = issues
 }
 
 /**

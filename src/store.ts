@@ -4,7 +4,7 @@ import { clearCache, deleteCache, loadCache, saveCache } from './cache'
 import { DEMO, demoProject } from './demo'
 import { buildBody, templateById, templateFromTitle } from './data/templates'
 import { GitHubError, createClient, repoPath, type Client } from './github'
-import { fetchRepo, syncDocs, syncProject, syncTimeline, toIssue, type GhIssue, type SyncOptions } from './sync'
+import { ARTIFACTS_API, fetchArtifacts, fetchRepo, syncDocs, syncProject, syncTimeline, toIssue, type GhIssue, type SyncOptions } from './sync'
 import type { ActiveStatus, Issue, Project, Status, TemplateId } from './types'
 import { isSquadronLabel } from './utils'
 
@@ -989,4 +989,115 @@ export async function createIssue(input: {
   // Still waiting to be sent (offline, connection lost, or another sync is sending it).
   if ((state.outbox[p.id] ?? []).some((c) => c.id === id)) return temp
   return null
+}
+
+// ---------- Issue artifacts ----------
+// GitHub issue artifacts (public preview since October 2026): documents attached to an issue.
+// Images go in an HTML artifact that contains them (base64): no upload, so no CORS problem
+// (uploads.github.com refuses browsers) and no external link for the agents to open.
+
+/** The image types accepted, and the size limit (the limit GitHub sets on artifacts is not documented). */
+export const ARTIFACT_IMAGE_TYPES: Record<string, string> = {
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  gif: 'image/gif',
+  webp: 'image/webp',
+  svg: 'image/svg+xml',
+}
+export const ARTIFACT_IMAGE_MAX = 10 * 1024 * 1024
+
+const artifactsPath = (p: Project, number: number) => `${repoPath(p.owner, p.name)}/issues/${number}/artifacts`
+
+/** An image picked in the issue form, uploaded as an artifact when the form is saved. */
+export interface PendingImage {
+  id: number
+  file: File
+  name: string
+  alt: string
+  /** Object URL for the thumbnail. */
+  preview: string
+}
+
+const escapeHtml = (text: string) =>
+  text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+
+/** The file as a `data:` URL (base64). */
+function readAsDataUrl(file: File, contentType: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    // The type comes from the extension, as for the accepted list (the browser's may be empty).
+    reader.onload = () => resolve(String(reader.result).replace(/^data:[^;,]*/, `data:${contentType}`))
+    reader.onerror = () => reject(new GitHubError(`Could not read ${file.name}.`, 0))
+    reader.readAsDataURL(file)
+  })
+}
+
+/**
+ * The HTML artifact holding an image: one self-contained page, the image inline as base64 (no
+ * upload, no external link, so it can be read with the issue's own access). The first line is a
+ * marker for the agents: the original file name and type.
+ */
+export function imageArtifactHtml(name: string, fileName: string, contentType: string, alt: string, dataUrl: string): string {
+  const caption = alt.trim()
+  return [
+    `<!-- squadron-image file="${escapeHtml(fileName)}" type="${contentType}" -->`,
+    '<!DOCTYPE html>',
+    '<html lang="en">',
+    `<head><meta charset="utf-8"><title>${escapeHtml(name)}</title>`,
+    '<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#f6f8fa;font-family:system-ui,sans-serif}figure{margin:16px;text-align:center}img{max-width:100%;height:auto}figcaption{margin-top:8px;color:#57606a;font-size:14px}</style>',
+    '</head>',
+    `<body><figure><img src="${dataUrl}" alt="${escapeHtml(caption)}">${caption ? `<figcaption>${escapeHtml(caption)}</figcaption>` : ''}</figure></body>`,
+    '</html>',
+  ].join('\n')
+}
+
+/**
+ * Attaches an image to the issue as an HTML artifact that contains it (base64). Only
+ * api.github.com is called. Throws a GitHubError with GitHub's reason.
+ */
+export async function addImageArtifact(issueNumber: number, file: File, name: string, alt: string): Promise<void> {
+  const p = project.value
+  const extension = file.name.split('.').pop()?.toLowerCase() ?? ''
+  const contentType = ARTIFACT_IMAGE_TYPES[extension]
+  if (!contentType) throw new GitHubError(`Not a supported image: use ${Object.keys(ARTIFACT_IMAGE_TYPES).join(', ')}.`, 0)
+  if (!file.size || file.size > ARTIFACT_IMAGE_MAX) throw new GitHubError('The image must be between 1 byte and 10 MB.', 0)
+  const body = imageArtifactHtml(name, file.name, contentType, alt, await readAsDataUrl(file, contentType))
+  await client(p).send('POST', artifactsPath(p, issueNumber), { type: 'embedded_html', name, body }, { apiVersion: ARTIFACTS_API })
+}
+
+/**
+ * Uploads the images picked in the issue form once the issue is saved, one after the other.
+ * Failures are reported in the notice (the form is closed by then). Returns the images that failed.
+ */
+export async function addImageArtifacts(issueNumber: number, images: PendingImage[]): Promise<PendingImage[]> {
+  if (!images.length) return []
+  if (DEMO || offline.value || issueNumber <= 0) {
+    state.notice = { tone: 'info', text: `The ${images.length} image(s) were not added: artifacts need a connection to GitHub and an issue already on GitHub.` }
+    return images
+  }
+  const failed: PendingImage[] = []
+  const errors: string[] = []
+  for (const image of images) {
+    try {
+      await addImageArtifact(issueNumber, image.file, image.name.trim() || image.file.name, image.alt)
+    } catch (error) {
+      failed.push(image)
+      errors.push(`${image.file.name}: ${error instanceof Error ? error.message : String(error)}`)
+    }
+  }
+  if (errors.length) state.notice = { tone: 'error', text: `The issue was saved, but ${errors.length} image artifact(s) failed. ${errors.join(' · ')}` }
+  // Show the new artifacts now rather than at the next sync.
+  if (failed.length < images.length) {
+    const p = project.value
+    try {
+      const artifacts = await fetchArtifacts(client(p), p.owner, p.name, issueNumber)
+      const issue = p.issues.find((i) => i.number === issueNumber)
+      if (issue) issue.artifacts = artifacts
+      cacheProject(p)
+    } catch {
+      // The next sync loads them.
+    }
+  }
+  return failed
 }

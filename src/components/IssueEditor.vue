@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { buildBody, parseBody, templateById, templates } from '../data/templates'
-import { createIssue, holder, isLocked, issueRef, offline, project, state, updateIssue } from '../store'
+import { addImageArtifacts, createIssue, holder, isLocked, issueRef, offline, project, state, updateIssue, type PendingImage } from '../store'
 import type { Issue, TemplateId } from '../types'
 import { labelText, labelTone, lastBotComment, modelText } from '../utils'
+import ArtifactsPanel from './ArtifactsPanel.vue'
 import DocsPanel from './DocsPanel.vue'
 import IssuesPanel from './IssuesPanel.vue'
 import RichMarkdownField from './RichMarkdownField.vue'
@@ -27,7 +28,9 @@ const form = reactive({
   model: props.issue?.model ?? '',
 })
 const initial = JSON.stringify(form)
-const dirty = computed(() => JSON.stringify(form) !== initial)
+/** Images to upload as issue artifacts once the issue is saved. */
+const images = ref<PendingImage[]>([])
+const dirty = computed(() => JSON.stringify(form) !== initial || images.value.length > 0)
 
 const tried = ref(false)
 /** The raw Markdown body, at the end of the form. */
@@ -97,6 +100,7 @@ async function submit() {
         model: form.model || null,
       })
       if (!ok) return
+      await addImageArtifacts(number, images.value)
       state.selected = number
     } else {
       const number = await createIssue({
@@ -109,6 +113,7 @@ async function submit() {
         model: form.model || null,
       })
       if (number === null) return
+      await addImageArtifacts(number, images.value)
       state.selected = number
     }
     close(true)
@@ -160,7 +165,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
         <span v-if="dirty" class="unsaved">Unsaved changes</span>
         <button class="button button--ghost" type="button" @click="close()">Cancel</button>
         <button class="button button--primary" type="submit" form="issue-form" :disabled="locked || saving">
-          {{ saving ? 'Saving…' : editing ? 'Save changes' : form.queue && !offline ? 'Create and queue' : 'Create issue' }}
+          {{ saving ? (images.length ? 'Saving and uploading…' : 'Saving…') : editing ? 'Save changes' : form.queue && !offline ? 'Create and queue' : 'Create issue' }}
         </button>
       </div>
     </header>
@@ -254,6 +259,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
             </div>
           </section>
         </div>
+
+        <ArtifactsPanel v-model:pending="images" :issue="editing ? issue! : null" editable />
 
         <section class="panel">
           <div class="panel__head">

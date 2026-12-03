@@ -22,6 +22,7 @@ import {
 import type { Issue } from '../types'
 import { STATUS_META, duration, labelText, labelTone, modelText, needsAnswers, renderMarkdown, retryLabel, timeAgo } from '../utils'
 import AiUnitsCard from './AiUnitsCard.vue'
+import ArtifactsPanel from './ArtifactsPanel.vue'
 import SquadronComment from './SquadronComment.vue'
 
 // Read-only overview: every change to the issue itself goes through the full-screen editor.
@@ -213,6 +214,8 @@ function runTone(conclusion: string | null) {
           <div v-if="issue.body" class="markdown" v-html="renderMarkdown(issue.body)" />
           <p v-else class="muted small">No description.</p>
         </section>
+
+        <ArtifactsPanel :issue="issue" />
 
         <section v-if="issue.pr" class="panel">
           <p class="kicker" style="--accent: var(--violet)">Pull request</p>
