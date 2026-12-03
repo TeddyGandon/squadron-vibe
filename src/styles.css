@@ -110,6 +110,43 @@
 :root[data-theme='dracula'] .avatar--initials { background: var(--sky); }
 :root[data-theme='dracula'] .dot--live { animation: none; }
 
+/*
+ * Christmas theme: set with <html data-theme="christmas">. A winter night of deep pine, with
+ * holly red, pine green, and gold, a candy-cane gradient, and falling snow (Snowfall.vue).
+ * Errors keep a pink rose so they do not read as the festive red.
+ */
+:root[data-theme='christmas'] {
+  --bg: #07140f;
+  --slate: #0c1f18;
+  --slate-2: #163428;
+  --well: #030a07;
+  --text: #ecf3ee;
+  --strong: #ffffff;
+  --muted: #9fb8ab;
+  --ice: #fff4cc;
+  --sky: #f6c453;
+  --sky-mid: #c2410c;
+  --sky-deep: #991b1b;
+  --violet: #f87171;
+  --rose: #ff7aa8;
+  --mint: #4ade80;
+  --amber: #fbbf24;
+  --amber-soft: #fde68a;
+  --pink: #fca5a5;
+  --coral: #fb923c;
+  --directive: #fecaca;
+  --directive-edge: #ef4444;
+  --code: #fca5a5;
+  --glow: #dc2626;
+  --grad: linear-gradient(120deg, #ef4444, #ffffff 18%, #ef4444 36%, #f6c453 55%, #4ade80 75%, #ffffff 88%, #ef4444);
+  --button-grad: linear-gradient(110deg, #b91c1c, #dc2626, #15803d, #dc2626, #b91c1c);
+  --aurora-1: #dc2626;
+  --aurora-2: #15803d;
+  --aurora-3: #f6c453;
+}
+/* Snow has settled on the top bar. */
+:root[data-theme='christmas'] .topbar__inner { border-top: 2px solid color-mix(in srgb, #ffffff 80%, transparent); }
+
 *, *::before, *::after { box-sizing: border-box; }
 
 html, body { height: 100%; }

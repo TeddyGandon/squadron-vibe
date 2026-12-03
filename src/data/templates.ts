@@ -39,7 +39,8 @@ export const templates: IssueTemplate[] = [
       {
         id: 'context',
         label: 'Additional context',
-        description: 'Add examples, screenshots, or related links if useful.',
+        description:
+          'Add examples, screenshots, or related links if useful. Reference mockups committed to the repository by their path; the agents build the UI to match.',
         required: false,
       },
     ],

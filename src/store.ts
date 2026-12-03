@@ -1,9 +1,10 @@
 import { computed, reactive, watch } from 'vue'
+import { startOfMonth, unitsSince } from './aiUnits'
 import { clearCache, deleteCache, loadCache, saveCache } from './cache'
 import { DEMO, demoProject } from './demo'
 import { buildBody, templateById, templateFromTitle } from './data/templates'
 import { GitHubError, createClient, repoPath, type Client } from './github'
-import { fetchRepo, syncDocs, syncProject, syncTimeline, toIssue, type GhIssue } from './sync'
+import { fetchRepo, syncDocs, syncProject, syncTimeline, toIssue, type GhIssue, type SyncOptions } from './sync'
 import type { ActiveStatus, Issue, Project, Status, TemplateId } from './types'
 import { isSquadronLabel } from './utils'
 
@@ -111,13 +112,36 @@ function readOutbox(): Record<string, PendingChange[]> {
 
 export type View = 'issues' | 'docs' | 'timeline' | 'ai-units'
 
-export type Theme = 'squadron' | 'dracula'
+export const THEMES = ['squadron', 'dracula', 'christmas'] as const
+export type Theme = (typeof THEMES)[number]
 const THEME_KEY = 'squadron-ide:theme'
 function loadTheme(): Theme {
   try {
-    return localStorage.getItem(THEME_KEY) === 'dracula' ? 'dracula' : 'squadron'
+    const saved = localStorage.getItem(THEME_KEY)
+    return THEMES.includes(saved as Theme) ? (saved as Theme) : 'squadron'
   } catch {
     return 'squadron'
+  }
+}
+
+// ---------- monthly AI Units limit ----------
+
+const AI_UNITS_LIMIT_KEY = 'squadron-ide:ai-units-limit'
+/** A positive number stored under `key`, or null. */
+function readNumber(key: string): number | null {
+  try {
+    const value = Number(localStorage.getItem(key))
+    return Number.isFinite(value) && value > 0 ? value : null
+  } catch {
+    return null
+  }
+}
+function writeNumber(key: string, value: number | null) {
+  try {
+    if (value && value > 0) localStorage.setItem(key, String(value))
+    else localStorage.removeItem(key)
+  } catch {
+    // Not remembered after a reload.
   }
 }
 
@@ -133,8 +157,10 @@ export const state = reactive({
   connectionLost: typeof navigator !== 'undefined' && navigator.onLine === false,
   /** Pending changes per repository id, sent in order. */
   outbox: readOutbox(),
-  /** The options screen (theme, offline, reset). */
+  /** The options screen (theme, offline, AI Units limit, reset). */
   options: false,
+  /** AI Units allowed per calendar month, set in the options; null: no limit. */
+  aiUnitsLimit: readNumber(AI_UNITS_LIMIT_KEY),
   projects: restored,
   projectId: restored[0]?.id ?? '',
   selected: null as number | null,
@@ -189,6 +215,11 @@ watch(
   },
 )
 
+watch(
+  () => state.aiUnitsLimit,
+  (value) => writeNumber(AI_UNITS_LIMIT_KEY, value),
+)
+
 // The theme applies to the whole page through <html data-theme>, and is remembered per browser.
 watch(
   () => state.theme,
@@ -240,6 +271,17 @@ export const holder = computed(() => issues.value.find(isActive) ?? null)
 export const queue = computed(() =>
   issues.value.filter((i) => i.state === 'open' && i.status === 'todo').sort((a, b) => a.number - b.number),
 )
+
+/**
+ * The current repository's AI Units this calendar month (from the 1st, local time) against the
+ * monthly limit of the options; null when no limit is set.
+ */
+export const monthBudget = computed(() => {
+  const limit = state.aiUnitsLimit
+  if (!limit) return null
+  const units = unitsSince(issues.value, startOfMonth())
+  return { units, limit, percent: Math.round((units / limit) * 100) }
+})
 
 /** "#42", or "New" for an issue created offline that GitHub has not numbered yet. */
 export const issueRef = (issue: { number: number }) => (issue.number > 0 ? `#${issue.number}` : 'New')
@@ -405,7 +447,7 @@ let failures = 0
  * and commits are not reloaded here (see `refreshDocs` and `refreshTimeline`). Does nothing when
  * working offline.
  */
-export function refresh(p: Project | undefined = project.value, reason: Reason = 'user'): Promise<void> {
+export function refresh(p: Project | undefined = project.value, reason: Reason = 'user', options: SyncOptions = {}): Promise<void> {
   if (!p || DEMO) return Promise.resolve()
   if (state.workOffline) {
     if (p.sync.at === null) {
@@ -419,7 +461,7 @@ export function refresh(p: Project | undefined = project.value, reason: Reason =
     const first = p.sync.at === null
     try {
       await flush(p)
-      await syncProject(client(p), p)
+      await syncProject(client(p), p, options)
       p.sync = { state: 'ready', error: null, at: Date.now() }
       state.connectionLost = false
       if (p === project.value) failures = 0
@@ -443,13 +485,14 @@ export function refresh(p: Project | undefined = project.value, reason: Reason =
  * Checks one part (docs or commits) of a repository, downloads it if the default branch moved,
  * and caches it. Skipped when checked less than `maxAge` ago.
  */
-function refreshPart(p: Project | undefined, part: 'docs' | 'timeline', reason: Reason, maxAge: number): Promise<void> {
+function refreshPart(p: Project | undefined, part: 'docs' | 'timeline', reason: Reason, maxAge: number, options: SyncOptions = {}): Promise<void> {
   if (!p || state.workOffline || DEMO) return Promise.resolve()
   const sync = part === 'docs' ? p.docsSync : p.commitsSync
-  if (sync.head !== null && sync.checkedAt !== null && Date.now() - sync.checkedAt < maxAge) return Promise.resolve()
+  if (!options.full && sync.head !== null && sync.checkedAt !== null && Date.now() - sync.checkedAt < maxAge) return Promise.resolve()
   return single(p, part, reason, async () => {
     try {
-      const changed = await (part === 'docs' ? syncDocs : syncTimeline)(client(p), p)
+      // A full sync downloads again even when the default branch did not move.
+      const changed = part === 'docs' ? await syncDocs(client(p), p, options.full) : await syncTimeline(client(p), p, options.full, options)
       state.connectionLost = false
       if (changed) cacheProject(p)
     } catch (error) {
@@ -457,6 +500,23 @@ function refreshPart(p: Project | undefined, part: 'docs' | 'timeline', reason: 
       else if (reason === 'user') fail(error)
     }
   })
+}
+
+/**
+ * "Sync all" in the options: reloads every repository from GitHub with every page of issues,
+ * comments, label events, pull requests, and commits (not only the most recent ones), and
+ * computes the AI Units of every issue again, done ones included. Costs many more API calls
+ * than a usual sync. Returns the repositories whose issues could not be synced.
+ */
+export async function syncAll(): Promise<string[]> {
+  if (DEMO || offline.value) return []
+  const full: SyncOptions = { full: true }
+  await Promise.all(
+    state.projects.map((p) =>
+      Promise.all([refresh(p, 'user', full), refreshPart(p, 'timeline', 'user', 0, full), refreshPart(p, 'docs', 'user', 0, full)]),
+    ),
+  )
+  return state.projects.filter((p) => p.sync.error).map((p) => `${p.owner}/${p.name}: ${p.sync.error}`)
 }
 
 /** Docs: on entering the docs screen, and on opening the issue form. */

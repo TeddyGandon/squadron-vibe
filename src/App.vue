@@ -12,6 +12,7 @@ import TimelineView from './components/TimelineView.vue'
 import AiUnitsView from './components/AiUnitsView.vue'
 import TokenDialog from './components/TokenDialog.vue'
 import TopBar from './components/TopBar.vue'
+import Snowfall from './components/Snowfall.vue'
 import { DEMO } from './demo'
 import { openEditor, pending, project, refreshScreen, removeProject, selectedIssue, state } from './store'
 import { timeAgo } from './utils'
@@ -91,6 +92,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 <template>
   <div class="aurora" aria-hidden="true"><span /><span /><span /></div>
   <div class="grid-bg" aria-hidden="true" />
+  <Snowfall v-if="state.theme === 'christmas'" />
 
   <OnboardingView v-if="!hasProject" />
 

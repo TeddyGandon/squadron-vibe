@@ -1,31 +1,58 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
-import { createBackup, downloadBackup, readBackup, restoreBackup, type Backup } from '../backup'
-import { pending, resetEverything, state, type Theme } from '../store'
+import { computed, onMounted, ref } from 'vue'
+import { createSettings, downloadSettings, importPlan, preferenceNames, readSettings, repoId, restoreSettings, type SettingsFile } from '../backup'
+import { DEMO } from '../demo'
+import { monthBudget, offline, pending, resetEverything, state, syncAll, type Theme } from '../store'
 
 const dialog = ref<HTMLDialogElement>()
 const confirming = ref(false)
 onMounted(() => dialog.value?.showModal())
 
-// ---------- backup ----------
-const includeTokens = ref(false)
-const exporting = ref(false)
+// ---------- tabs ----------
+const TABS = [
+  { id: 'appearance', title: 'Appearance' },
+  { id: 'sync', title: 'Sync' },
+  { id: 'ai-units', title: 'AI Units' },
+  { id: 'settings', title: 'Settings' },
+] as const
+type Tab = (typeof TABS)[number]['id']
+const tab = ref<Tab>('appearance')
+const tabButtons = ref<HTMLButtonElement[]>([])
+
+/** Arrow keys, Home, and End move between tabs (WAI-ARIA tabs pattern). */
+function moveTab(event: KeyboardEvent) {
+  const index = TABS.findIndex((t) => t.id === tab.value)
+  const last = TABS.length - 1
+  const next =
+    event.key === 'ArrowRight' ? (index + 1) % TABS.length
+    : event.key === 'ArrowLeft' ? (index + last) % TABS.length
+    : event.key === 'Home' ? 0
+    : event.key === 'End' ? last
+    : null
+  if (next === null) return
+  event.preventDefault()
+  tab.value = TABS[next].id
+  tabButtons.value[next]?.focus()
+}
+
+// ---------- settings export / import ----------
+const includeTokens = ref(true)
 const fileInput = ref<HTMLInputElement>()
-const incoming = ref<Backup | null>(null)
+const incoming = ref<SettingsFile | null>(null)
 const backupError = ref('')
 const restoring = ref(false)
 
-async function exportData() {
-  exporting.value = true
+function exportSettings() {
   backupError.value = ''
   try {
-    downloadBackup(await createBackup(includeTokens.value))
+    downloadSettings(createSettings(includeTokens.value))
   } catch (error) {
     backupError.value = error instanceof Error ? error.message : String(error)
-  } finally {
-    exporting.value = false
   }
 }
+
+const plan = computed(() => (incoming.value ? importPlan(incoming.value) : null))
+const names = (repos: { owner: string; name: string }[]) => repos.map(repoId).join(', ')
 
 async function pickFile(event: Event) {
   const input = event.target as HTMLInputElement
@@ -35,33 +62,50 @@ async function pickFile(event: Event) {
   backupError.value = ''
   incoming.value = null
   try {
-    incoming.value = await readBackup(file)
+    incoming.value = await readSettings(file)
   } catch (error) {
     backupError.value = error instanceof Error ? error.message : String(error)
   }
 }
 
-const pendingCount = (backup: Backup) => {
-  try {
-    const outbox = JSON.parse(backup.settings['squadron-ide:pending-changes'] ?? '{}') as Record<string, unknown[]>
-    return Object.values(outbox).reduce((total, changes) => total + (Array.isArray(changes) ? changes.length : 0), 0)
-  } catch {
-    return 0
-  }
-}
-
-async function importData() {
+function importSettings() {
   if (!incoming.value) return
   restoring.value = true
-  await restoreBackup(incoming.value)
+  try {
+    restoreSettings(incoming.value)
+  } catch (error) {
+    backupError.value = error instanceof Error ? error.message : String(error)
+    restoring.value = false
+  }
 }
 
 function close() {
   state.options = false
 }
 
+// ---------- sync all ----------
+const syncingAll = ref(false)
+const syncAllResult = ref<null | { failed: string[] }>(null)
+
+async function runSyncAll() {
+  syncingAll.value = true
+  syncAllResult.value = null
+  try {
+    syncAllResult.value = { failed: await syncAll() }
+  } finally {
+    syncingAll.value = false
+  }
+}
+
+// ---------- monthly AI Units ----------
+function setLimit(event: Event) {
+  const input = event.target as HTMLInputElement
+  const value = Math.round(Number(input.value))
+  state.aiUnitsLimit = input.value.trim() && Number.isFinite(value) && value > 0 ? value : null
+}
+
 /** Each card previews its theme with its own colors, whatever theme is active. */
-const THEMES: { id: Theme; name: string; description: string; colors: { bg: string; panel: string; text: string; accents: string[] } }[] = [
+const THEMES: { id: Theme; name: string; description: string; snow?: boolean; colors: { bg: string; panel: string; text: string; accents: string[] } }[] = [
   {
     id: 'squadron',
     name: 'Squadron',
@@ -73,6 +117,13 @@ const THEMES: { id: Theme; name: string; description: string; colors: { bg: stri
     name: 'Dracula',
     description: 'The Dracula palette: purple, pink, cyan, and green on dark grey.',
     colors: { bg: '#282a36', panel: '#44475a', text: '#f8f8f2', accents: ['#bd93f9', '#ff79c6', '#8be9fd', '#50fa7b', '#ffb86c'] },
+  },
+  {
+    id: 'christmas',
+    name: 'Christmas',
+    description: 'Holly red, pine green, and gold on a winter night. Let it snow!',
+    snow: true,
+    colors: { bg: '#07140f', panel: '#0c1f18', text: '#ecf3ee', accents: ['#ef4444', '#4ade80', '#f6c453', '#ffffff', '#fca5a5'] },
   },
 ]
 </script>
@@ -90,7 +141,27 @@ const THEMES: { id: Theme; name: string; description: string; colors: { bg: stri
         </button>
       </header>
 
+      <nav class="tabs" role="tablist" aria-label="Options" @keydown="moveTab">
+        <button
+          v-for="t in TABS"
+          :id="`options-tab-${t.id}`"
+          :key="t.id"
+          ref="tabButtons"
+          role="tab"
+          type="button"
+          class="tab"
+          :aria-selected="tab === t.id"
+          :aria-controls="`options-panel-${t.id}`"
+          :tabindex="tab === t.id ? 0 : -1"
+          @click="tab = t.id"
+        >
+          {{ t.title }}
+        </button>
+      </nav>
+
+      <!-- v-show keeps each tab's state (an import waiting for confirmation, a running sync) when switching. -->
       <div class="dialog__body">
+        <div v-show="tab === 'appearance'" id="options-panel-appearance" class="panel" role="tabpanel" aria-labelledby="options-tab-appearance">
         <section aria-labelledby="theme-title">
           <h3 id="theme-title" class="section__title">Theme</h3>
           <p class="section__hint">Remembered in this browser.</p>
@@ -108,6 +179,7 @@ const THEMES: { id: Theme; name: string; description: string; colors: { bg: stri
                     <span class="preview__line" :style="{ background: t.colors.text, opacity: 0.7 }" />
                   </span>
                 </span>
+                <span v-if="t.snow" class="preview__snow" />
                 <span class="preview__swatches">
                   <span v-for="c in t.colors.accents" :key="c" :style="{ background: c }" />
                 </span>
@@ -121,6 +193,9 @@ const THEMES: { id: Theme; name: string; description: string; colors: { bg: stri
           </div>
         </section>
 
+        </div>
+
+        <div v-show="tab === 'sync'" id="options-panel-sync" class="panel" role="tabpanel" aria-labelledby="options-tab-sync">
         <section aria-labelledby="offline-title">
           <h3 id="offline-title" class="section__title">Offline</h3>
           <p class="section__hint">
@@ -142,11 +217,58 @@ const THEMES: { id: Theme; name: string; description: string; colors: { bg: stri
           </label>
         </section>
 
-        <section aria-labelledby="backup-title">
-          <h3 id="backup-title" class="section__title">Backup</h3>
+        <section aria-labelledby="sync-all-title">
+          <h3 id="sync-all-title" class="section__title">Sync all</h3>
           <p class="section__hint">
-            Export everything this app keeps in this browser to a file: repositories, cached data, pending changes, and
-            preferences. Import a backup to restore it here or on another computer.
+            A usual sync only reads the most recent issues, comments, label events, and commits. Sync all reloads
+            everything of every repository from GitHub, even the oldest issues and commits, and computes the AI Units
+            of every issue again, done ones included. It makes many more GitHub API calls and can take a while on a
+            large repository.
+          </p>
+          <div class="backup__actions">
+            <button class="button button--sky" type="button" :disabled="syncingAll || offline || DEMO" @click="runSyncAll">
+              {{ syncingAll ? 'Syncing everything…' : 'Sync all' }}
+            </button>
+          </div>
+          <p v-if="offline && !DEMO" class="hint sync-all__note">Needs a connection to GitHub.</p>
+          <p v-else-if="syncAllResult && !syncAllResult.failed.length" class="hint sync-all__note" role="status">
+            Everything is synced and the AI Units are computed again.
+          </p>
+          <div v-else-if="syncAllResult" class="failure sync-all__note" role="alert">
+            <p v-for="f in syncAllResult.failed" :key="f">{{ f }}</p>
+          </div>
+        </section>
+
+        </div>
+
+        <div v-show="tab === 'ai-units'" id="options-panel-ai-units" class="panel" role="tabpanel" aria-labelledby="options-tab-ai-units">
+        <section aria-labelledby="units-limit-title">
+          <h3 id="units-limit-title" class="section__title">Monthly AI Units</h3>
+          <p class="section__hint">
+            A limit of AI Units per calendar month, from the 1st to the last day. When it is set, the issues screen
+            shows a progress bar and the AI Units screen the share used, for the current repository. Remembered in
+            this browser.
+          </p>
+          <label class="field units-limit">
+            <span class="field__label">Limit per month</span>
+            <input class="input" type="number" min="0" step="10" inputmode="numeric" placeholder="No limit" :value="state.aiUnitsLimit ?? ''" @change="setLimit" />
+            <span class="field__hint">AI Units. Empty: no limit.</span>
+          </label>
+          <p v-if="monthBudget" class="hint units-limit__now">
+            This month: {{ monthBudget.units.toLocaleString() }} of {{ monthBudget.limit.toLocaleString() }} AI Units
+            ({{ monthBudget.percent }}%).
+          </p>
+        </section>
+
+        </div>
+
+        <div v-show="tab === 'settings'" id="options-panel-settings" class="panel" role="tabpanel" aria-labelledby="options-tab-settings">
+        <section aria-labelledby="backup-title">
+          <h3 id="backup-title" class="section__title">Settings</h3>
+          <p class="section__hint">
+            Export your repositories and preferences (theme, work offline, monthly AI Units limit, AI Units range, folded
+            columns, timeline filter) to a file, and import them here or on another computer. Issues, docs, the
+            timeline, and pending changes are never in the file, and an import leaves them as they are.
           </p>
 
           <div class="backup">
@@ -158,37 +280,35 @@ const THEMES: { id: Theme; name: string; description: string; colors: { bg: stri
                 <span class="hint">
                   {{ includeTokens
                     ? 'The file will contain your GitHub tokens in plain text: anyone who gets it can use them. Keep it private.'
-                    : 'Without tokens, imported repositories must be added again with a token (their cached data is kept).' }}
+                    : 'Without tokens, imported repositories must be added again with a token.' }}
                 </span>
               </span>
             </label>
             <div class="backup__actions">
-              <button class="button button--sky" type="button" :disabled="exporting" @click="exportData">
-                {{ exporting ? 'Exporting…' : 'Export data' }}
-              </button>
-              <button class="button" type="button" :disabled="restoring" @click="fileInput?.click()">Import data…</button>
+              <button class="button button--sky" type="button" @click="exportSettings">Export settings</button>
+              <button class="button" type="button" :disabled="restoring" @click="fileInput?.click()">Import settings…</button>
               <input ref="fileInput" class="visually-hidden" type="file" accept=".json,application/json" @change="pickFile" />
             </div>
 
             <p v-if="backupError" class="failure" role="alert">{{ backupError }}</p>
 
-            <div v-if="incoming" class="confirm confirm--import" role="alert">
-              <p><b>Import this backup?</b> It replaces all the data of this app in this browser, then the app restarts.</p>
+            <div v-if="incoming && plan" class="confirm confirm--import" role="alert">
+              <p>
+                <b>Import these settings?</b> They replace your preferences and add the repositories, then the app
+                restarts. Repositories already here are kept, with the file's token when it has one.
+              </p>
               <ul>
                 <li>Exported {{ new Date(incoming.exportedAt).toLocaleString() }}</li>
-                <li>
-                  {{ incoming.repositories.length }} {{ incoming.repositories.length === 1 ? 'repository' : 'repositories' }}:
-                  {{ incoming.repositories.map((r) => `${r.owner}/${r.name}`).join(', ') || 'none' }}
-                </li>
-                <li v-if="incoming.repositories.some((r) => !r.token)">
-                  Without a token, so to add again: {{ incoming.repositories.filter((r) => !r.token).map((r) => `${r.owner}/${r.name}`).join(', ') }}
-                </li>
-                <li>{{ incoming.cache.length }} cached {{ incoming.cache.length === 1 ? 'repository' : 'repositories' }} · {{ pendingCount(incoming) }} pending change(s)</li>
+                <li>Preferences: {{ preferenceNames(incoming).join(', ') || 'none set (every preference goes back to its default)' }}</li>
+                <li v-if="plan.added.length">Repositories added: {{ names(plan.added) }}</li>
+                <li v-if="plan.updated.length">Token replaced: {{ names(plan.updated) }}</li>
+                <li v-if="plan.skipped.length">Without a token, so not added (add them with a token): {{ names(plan.skipped) }}</li>
+                <li v-if="!incoming.repositories.length">No repository in this file.</li>
               </ul>
               <div class="confirm__actions">
                 <button class="button button--ghost" type="button" :disabled="restoring" @click="incoming = null">Cancel</button>
-                <button class="button button--primary" type="button" :disabled="restoring" @click="importData">
-                  {{ restoring ? 'Importing…' : 'Replace my data' }}
+                <button class="button button--primary" type="button" :disabled="restoring" @click="importSettings">
+                  {{ restoring ? 'Importing…' : 'Import' }}
                 </button>
               </div>
             </div>
@@ -199,7 +319,7 @@ const THEMES: { id: Theme; name: string; description: string; colors: { bg: stri
           <h3 id="reset-title" class="section__title">Reset Squadron Vibe</h3>
           <p class="section__hint">
             Forgets everything this app stored in this browser: every repository and its token, the cache, pending
-            changes not sent yet, the theme, folded columns, backlog order, and timeline filter. The app restarts on the onboarding screen. Nothing changes on
+            changes not sent yet, the theme, the AI Units limit, folded columns, backlog order, and timeline filter. The app restarts on the onboarding screen. Nothing changes on
             GitHub.
           </p>
           <button v-if="!confirming" class="button button--bad" type="button" @click="confirming = true">Reset everything…</button>
@@ -211,6 +331,7 @@ const THEMES: { id: Theme; name: string; description: string; colors: { bg: stri
             </div>
           </div>
         </section>
+        </div>
       </div>
     </div>
   </dialog>
@@ -222,14 +343,33 @@ const THEMES: { id: Theme; name: string; description: string; colors: { bg: stri
 .dialog__inner { display: flex; flex-direction: column; max-height: calc(100vh - 2 * var(--gutter)); background: color-mix(in srgb, var(--bg) 94%, transparent); box-shadow: 0 30px 80px -30px color-mix(in srgb, var(--sky-mid) 70%, transparent); animation: pop-in 320ms var(--easing); }
 .dialog__head { display: flex; justify-content: space-between; gap: 1rem; padding: 1.3rem 1.5rem 0.8rem; }
 .dialog__head h2 { font-size: 1.6rem; font-weight: 900; letter-spacing: -0.03em; margin-top: 0.35rem; }
-.dialog__body { overflow-y: auto; padding: 0.2rem 1.5rem 1.5rem; display: grid; gap: 1.6rem; }
+.dialog__body { overflow-y: auto; padding: 1.2rem 1.5rem 1.5rem; min-height: min(420px, 60vh); }
+.panel { display: grid; align-content: start; gap: 1.6rem; }
+
+.tabs { display: flex; flex-wrap: wrap; gap: 0.2rem; padding: 0 1.5rem; border-bottom: 1px solid var(--line); }
+.tab {
+  padding: 0.55rem 0.8rem;
+  border: none;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  cursor: pointer;
+  margin-bottom: -1px;
+}
+.tab:hover { color: var(--strong); }
+.tab:focus-visible { outline: 2px solid var(--sky); outline-offset: -2px; border-radius: 6px 6px 0 0; }
+.tab[aria-selected='true'] { color: var(--strong); border-bottom-color: var(--sky); }
 
 .section__title { font-size: 1.05rem; font-weight: 800; }
 .switch b { font-size: 0.88rem; color: var(--strong); }
 .hint { display: block; font-size: 0.78rem; color: var(--muted); }
 .section__hint { margin: 0.25rem 0 0.8rem; font-size: 0.82rem; color: var(--muted); }
 
-.themes { display: grid; grid-template-columns: repeat(2, 1fr); gap: 0.8rem; }
+.themes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.8rem; }
 .theme {
   display: grid;
   gap: 0.45rem;
@@ -247,7 +387,21 @@ const THEMES: { id: Theme; name: string; description: string; colors: { bg: stri
 .theme__name { display: flex; align-items: center; gap: 0.5rem; font-weight: 800; color: var(--strong); }
 .theme__desc { font-size: 0.78rem; color: var(--muted); line-height: 1.4; }
 
-.preview { display: grid; gap: 6px; padding: 8px; border-radius: 10px; height: 104px; overflow: hidden; }
+.preview { position: relative; display: grid; gap: 6px; padding: 8px; border-radius: 10px; height: 104px; overflow: hidden; }
+/* A still flurry of flakes over the Christmas card. */
+.preview__snow {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image:
+    radial-gradient(circle, #fff 1.2px, transparent 1.6px),
+    radial-gradient(circle, rgb(255 255 255 / 0.7) 0.8px, transparent 1.2px);
+  background-size: 22px 19px, 13px 15px;
+  background-position: 3px 2px, 9px 8px;
+  animation: preview-snow 6s linear infinite;
+}
+@keyframes preview-snow { to { background-position: 3px 21px, 9px 38px; } }
+@media (prefers-reduced-motion: reduce) { .preview__snow { animation: none; } }
 .preview__bar { display: flex; align-items: center; gap: 6px; height: 16px; padding: 0 6px; border-radius: 999px; }
 .preview__dot { width: 7px; height: 7px; border-radius: 50%; }
 .preview__line { display: block; height: 4px; width: 60%; border-radius: 2px; }
@@ -257,6 +411,10 @@ const THEMES: { id: Theme; name: string; description: string; colors: { bg: stri
 .preview__swatches { display: flex; gap: 4px; }
 .preview__swatches span { flex: 1; height: 6px; border-radius: 3px; }
 
+.units-limit { max-width: 280px; }
+.sync-all__note { margin-top: 0.7rem; }
+.failure p { margin: 0; overflow-wrap: anywhere; }
+.units-limit__now { margin-top: 0.7rem; }
 .backup { display: grid; gap: 0.8rem; }
 .backup__actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 .failure { margin: 0; padding: 0.6rem 0.85rem; border-radius: 12px; border: 1px solid color-mix(in srgb, var(--rose) 45%, transparent); background: color-mix(in srgb, var(--rose) 8%, transparent); color: var(--rose); font-size: 0.84rem; }

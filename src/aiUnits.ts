@@ -9,8 +9,8 @@ import type { AiStep, AiUnits, Cost, Issue, Model, Status } from './types'
 // `status:in-progress`, `status:review`, or `status:testing` when the matching agent step starts.
 // Each In Progress after the first one is a fix round (after a failed review or test).
 
-export const STEP_UNITS: Record<AiStep, number> = { refinement: 1, coding: 3, review: 2, testing: 2 }
-export const TIER_MULTIPLIER: Record<Cost, number> = { low: 1, medium: 2, high: 3 }
+export const STEP_UNITS: Record<AiStep, number> = { refinement: 1, coding: 4, review: 2, testing: 3 }
+export const TIER_MULTIPLIER: Record<Cost, number> = { low: 1, medium: 2, high: 4 }
 /** No model directive: Copilot's default model, counted as medium cost. */
 export const DEFAULT_MULTIPLIER = TIER_MULTIPLIER.medium
 
@@ -83,6 +83,19 @@ export function aiUnitsAfterSync(
 
 /** Units of one step once the model multiplier applies. */
 export const stepTotal = (units: AiUnits, step: AiUnits['steps'][number]) => step.units * units.multiplier
+
+/** Midnight on the 1st of the current month, local time. */
+export const startOfMonth = (now = new Date()) => new Date(now.getFullYear(), now.getMonth(), 1).getTime()
+
+/** AI Units of the agent steps started at or after `since`. */
+export function unitsSince(issues: Pick<Issue, 'aiUnits'>[], since: number) {
+  let total = 0
+  for (const issue of issues) {
+    if (!issue.aiUnits) continue
+    for (const step of issue.aiUnits.steps) if (step.at >= since) total += stepTotal(issue.aiUnits, step)
+  }
+  return total
+}
 
 /** "1 fix round", "2 fix rounds". */
 export const fixRoundsText = (n: number) => `${n} fix ${n === 1 ? 'round' : 'rounds'}`

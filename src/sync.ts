@@ -72,6 +72,15 @@ const STATUSES: Status[] = ['todo', 'refinement', 'in-progress', 'review', 'test
 const MODEL_LABEL = /^directive:use-model-(.+)-cost-(low|medium|high)$/
 const BRANCH = /^squadron\/issue-(\d+)$/
 
+/**
+ * A full sync ("Sync all" in the options) reads every page instead of the most recent ones, and
+ * computes the AI Units of every issue again, done ones included.
+ */
+export interface SyncOptions {
+  full?: boolean
+}
+const pages = (limit: number, options: SyncOptions) => (options.full ? Infinity : limit)
+
 /** Checks that the token can read the repository, and returns its details. */
 export async function fetchRepo(client: Client, owner: string, name: string): Promise<GhRepo> {
   return client.get<GhRepo>(repoPath(owner, name))
@@ -171,7 +180,7 @@ export async function syncDocs(client: Client, project: Project, force = false):
  * Reloads the commits of the default branch if it moved since the last load (or with `force`).
  * Returns whether anything was downloaded.
  */
-export async function syncTimeline(client: Client, project: Project, force = false): Promise<boolean> {
+export async function syncTimeline(client: Client, project: Project, force = false, options: SyncOptions = {}): Promise<boolean> {
   const head = await fetchHead(client, project)
   project.commitsSync.checkedAt = Date.now()
   if (!force && project.commitsSync.head !== null && (head ?? '') === project.commitsSync.head) return false
@@ -183,8 +192,8 @@ export async function syncTimeline(client: Client, project: Project, force = fal
   const base = repoPath(project.owner, project.name)
   const [ghPulls, ghCommits] = await Promise.all([
     // The pull requests tell which commits are Squadron integrations.
-    client.paginate<GhPull>(`${base}/pulls?state=all&sort=updated&direction=desc&per_page=100`, 3),
-    client.paginate<GhCommit>(`${base}/commits?sha=${encodeURIComponent(head)}&per_page=100`, 3),
+    client.paginate<GhPull>(`${base}/pulls?state=all&sort=updated&direction=desc&per_page=100`, pages(3, options)),
+    client.paginate<GhCommit>(`${base}/commits?sha=${encodeURIComponent(head)}&per_page=100`, pages(3, options)),
   ])
   project.commitsSync.head = head
 
@@ -218,17 +227,17 @@ export async function syncTimeline(client: Client, project: Project, force = fal
 }
 
 /** Loads the board's issues (docs and commits are loaded by `syncDocs` and `syncTimeline`). */
-export async function syncProject(client: Client, project: Project): Promise<void> {
+export async function syncProject(client: Client, project: Project, options: SyncOptions = {}): Promise<void> {
   const base = repoPath(project.owner, project.name)
   const repo = await fetchRepo(client, project.owner, project.name)
   project.defaultBranch = repo.default_branch
   project.url = repo.html_url
 
   const [ghIssues, ghPulls, ghComments, ghEvents, ghRuns, models, setupLabel] = await Promise.all([
-    client.paginate<GhIssue>(`${base}/issues?state=all&sort=updated&direction=desc&per_page=100`, 5),
-    client.paginate<GhPull>(`${base}/pulls?state=all&sort=updated&direction=desc&per_page=100`, 3),
-    client.paginate<GhComment>(`${base}/issues/comments?sort=created&direction=desc&per_page=100`, 5),
-    client.paginate<GhEvent>(`${base}/issues/events?per_page=100`, 3),
+    client.paginate<GhIssue>(`${base}/issues?state=all&sort=updated&direction=desc&per_page=100`, pages(5, options)),
+    client.paginate<GhPull>(`${base}/pulls?state=all&sort=updated&direction=desc&per_page=100`, pages(3, options)),
+    client.paginate<GhComment>(`${base}/issues/comments?sort=created&direction=desc&per_page=100`, pages(5, options)),
+    client.paginate<GhEvent>(`${base}/issues/events?per_page=100`, pages(3, options)),
     // Actions read access is optional: without it the Runs tab stays empty.
     client
       .get<{ workflow_runs: GhRun[] }>(`${base}/actions/runs?per_page=100`)
@@ -330,8 +339,9 @@ export async function syncProject(client: Client, project: Project): Promise<voi
     runs.set(issueNumber, list)
   }
 
-  // AI Units of done issues are computed once and kept (they are cached with the issues).
-  const previous = new Map(project.issues.map((i) => [i.number, i]))
+  // AI Units of done issues are computed once and kept (they are cached with the issues), except
+  // by a full sync, which computes them again from the whole label history.
+  const previous = new Map<number, Issue>(options.full ? [] : project.issues.map((i) => [i.number, i]))
   project.issues = ghIssues
     .filter((i) => !i.pull_request)
     .map((i): Issue => {

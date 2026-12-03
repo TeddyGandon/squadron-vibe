@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { AI_STEPS, DEFAULT_MULTIPLIER, STEP_META, STEP_UNITS, TIER_MULTIPLIER, fixRoundsText, stepTotal } from '../aiUnits'
-import { project, state } from '../store'
+import { monthBudget, project, state } from '../store'
 import type { AiStep, AiUnits, Issue } from '../types'
 import { STATUS_META, modelText } from '../utils'
 
@@ -187,6 +187,13 @@ function openIssue(issue: Issue) {
         <div><dt>Today</dt><dd>{{ today }}</dd></div>
         <div><dt>Per done issue</dt><dd>{{ perDone ?? '–' }}</dd></div>
         <div><dt>Spent on fix rounds</dt><dd>{{ fixShare }}%</dd></div>
+        <div
+          v-if="monthBudget"
+          :title="`${monthBudget.units.toLocaleString()} of ${monthBudget.limit.toLocaleString()} AI Units this month (limit set in the options)`"
+        >
+          <dt>Monthly limit</dt>
+          <dd :class="{ near: monthBudget.percent >= 75 && monthBudget.percent < 100, over: monthBudget.percent >= 100 }">{{ monthBudget.percent }}%</dd>
+        </div>
       </dl>
       <nav class="filters" aria-label="Period">
         <button v-for="r in [7, 30, 90] as const" :key="r" type="button" :aria-pressed="range === r" @click="range = r">{{ r }} days</button>
@@ -333,6 +340,8 @@ function openIssue(issue: Issue) {
 .stats { display: flex; gap: 1.6rem; margin: 0 0 0.2rem; flex: 1; flex-wrap: wrap; }
 .stats dt { font-family: var(--mono); font-size: 0.62rem; letter-spacing: 0.16em; text-transform: uppercase; color: var(--muted); }
 .stats dd { margin: 0; font-size: 1.3rem; font-weight: 900; color: var(--strong); line-height: 1.2; font-variant-numeric: tabular-nums; }
+.stats dd.near { color: var(--amber); }
+.stats dd.over { color: var(--rose); }
 .filters { display: inline-flex; gap: 0.2rem; padding: 0.2rem; border-radius: 999px; border: 1px solid var(--line); background: color-mix(in srgb, var(--well) 45%, transparent); }
 .filters button { padding: 0.35rem 0.95rem; border: none; border-radius: 999px; background: none; color: var(--muted); font-weight: 700; font-size: 0.84rem; cursor: pointer; }
 .filters button:hover { color: var(--strong); }

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { holder, project, queue, state } from '../store'
+import { holder, monthBudget, project, queue, state } from '../store'
 import { STATUS_META, needsYou } from '../utils'
 
 const open = computed(() => project.value.issues.filter((i) => i.state === 'open').length)
@@ -8,6 +8,12 @@ const doneThisWeek = computed(
   () => project.value.issues.filter((i) => i.status === 'done' && Date.now() - i.updatedAt < 7 * 86_400_000).length,
 )
 const waiting = computed(() => project.value.issues.filter(needsYou).length)
+const monthName = () => new Date().toLocaleDateString(undefined, { month: 'long' })
+/** Mint under 75%, amber up to the limit, rose at or over it. */
+const budgetTone = computed(() => {
+  const percent = monthBudget.value?.percent ?? 0
+  return percent >= 100 ? 'over' : percent >= 75 ? 'near' : 'ok'
+})
 </script>
 
 <template>
@@ -38,6 +44,32 @@ const waiting = computed(() => project.value.issues.filter(needsYou).length)
         </li>
       </ol>
     </div>
+
+    <button
+      v-if="monthBudget"
+      class="budget"
+      :class="`budget--${budgetTone}`"
+      type="button"
+      :title="`${monthBudget.units.toLocaleString()} of ${monthBudget.limit.toLocaleString()} AI Units this month. Open AI Units`"
+      @click="state.view = 'ai-units'"
+    >
+      <span class="budget__head">
+        <span class="kicker">AI Units · {{ monthName() }}</span>
+        <b>{{ monthBudget.percent }}%</b>
+      </span>
+      <span
+        class="budget__track"
+        role="progressbar"
+        aria-label="AI Units used this month"
+        aria-valuemin="0"
+        :aria-valuemax="monthBudget.limit"
+        :aria-valuenow="Math.min(monthBudget.units, monthBudget.limit)"
+        :aria-valuetext="`${monthBudget.percent}% of the monthly limit`"
+      >
+        <span class="budget__fill" :style="{ width: `${Math.min(100, monthBudget.percent)}%` }" />
+      </span>
+      <span class="budget__text">{{ monthBudget.units.toLocaleString() }} / {{ monthBudget.limit.toLocaleString() }}</span>
+    </button>
   </section>
 </template>
 
@@ -92,6 +124,28 @@ const waiting = computed(() => project.value.issues.filter(needsYou).length)
 .queue li { display: inline-flex; align-items: center; gap: 0.35rem; }
 .queue button { cursor: pointer; }
 .queue__arrow { color: var(--muted); font-size: 0.75rem; }
+.budget {
+  --tone: var(--mint);
+  display: grid;
+  gap: 0.3rem;
+  width: 220px;
+  margin-left: auto;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+.budget--near { --tone: var(--amber); }
+.budget--over { --tone: var(--rose); }
+.budget__head { display: flex; align-items: baseline; justify-content: space-between; gap: 0.5rem; }
+.budget__head .kicker { --accent: var(--tone); }
+.budget__head b { color: var(--strong); font-variant-numeric: tabular-nums; }
+.budget__track { display: block; height: 6px; border-radius: 999px; background: color-mix(in srgb, var(--well) 70%, transparent); overflow: hidden; }
+.budget__fill { display: block; height: 100%; border-radius: inherit; background: var(--tone); transition: width 300ms var(--easing); }
+.budget__text { font-size: 0.72rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.budget:hover .budget__head b { color: var(--tone); }
 .small { font-size: 0.82rem; }
 .stats { display: flex; gap: 1.4rem; margin: 0; }
 .stats div { display: grid; text-align: right; }
@@ -101,6 +155,7 @@ const waiting = computed(() => project.value.issues.filter(needsYou).length)
 @media (max-width: 860px) {
   .search { flex-basis: 100%; }
   .strip__pipeline { flex-basis: 100%; }
+  .budget { width: 100%; margin-left: 0; }
   .stats { width: 100%; justify-content: space-between; }
   .stats div { text-align: left; }
 }
