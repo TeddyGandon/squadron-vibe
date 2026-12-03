@@ -38,6 +38,7 @@ export const isSquadronLabel = (label: string) =>
   /^status:(todo|refinement|in-progress|review|testing|done)$/.test(label) ||
   /^agent:(coder|reviewer|tester)$/.test(label) ||
   label === 'directive:skip-requirements-check' ||
+  label === 'directive:fast-track' ||
   /^directive:use-model-.+-cost-(low|medium|high)$/.test(label)
 
 /** The name the interface shows for a Squadron label (the GitHub label name stays in tooltips). */
@@ -45,6 +46,7 @@ export function labelText(label: string): string {
   if (label.startsWith('status:')) return STATUS_META[label.slice(7) as Status]?.title ?? label
   if (label.startsWith('agent:')) return AGENT[label.slice(6)] ?? label
   if (label === 'directive:skip-requirements-check') return 'Skip requirements check'
+  if (label === 'directive:fast-track') return 'Fast track'
   const model = label.match(/^directive:use-model-(.+)-cost-(low|medium|high)$/)
   if (model) return `${modelName(model[1])} · ${COST[model[2]]}`
   return label

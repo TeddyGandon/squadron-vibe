@@ -57,6 +57,7 @@ interface Spec {
   createdAt: number
   updatedAt: number
   skipCheck?: boolean
+  fastTrack?: boolean
   model?: string
   pr?: Omit<PullRequest, 'url' | 'branch' | 'headSha'> & { headSha?: string }
   timeline?: TimelineEntry[]
@@ -74,6 +75,7 @@ function issue(spec: Spec): Issue {
     state: spec.state ?? (spec.status === 'done' ? 'closed' : 'open'),
     status: spec.status,
     skipCheck: !!spec.skipCheck,
+    fastTrack: !!spec.fastTrack,
     model: spec.model ?? null,
     otherLabels: [],
     createdAt: spec.createdAt,

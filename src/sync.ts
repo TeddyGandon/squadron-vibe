@@ -373,9 +373,10 @@ export function toIssue(i: GhIssue, models: Model[]): Issue {
     state: i.state,
     status: (statusLabel?.slice(7) as Status | undefined) ?? null,
     skipCheck: names.includes('directive:skip-requirements-check'),
+    fastTrack: names.includes('directive:fast-track'),
     model: modelLabel?.match(MODEL_LABEL)?.[1] ?? null,
     otherLabels: names.filter(
-      (n) => n !== statusLabel && n !== modelLabel && n !== 'directive:skip-requirements-check' && !(n.startsWith('status:') && STATUSES.includes(n.slice(7) as Status)),
+      (n) => n !== statusLabel && n !== modelLabel && n !== 'directive:skip-requirements-check' && n !== 'directive:fast-track' && !(n.startsWith('status:') && STATUSES.includes(n.slice(7) as Status)),
     ),
     createdAt: time(i.created_at),
     updatedAt: time(i.updated_at),

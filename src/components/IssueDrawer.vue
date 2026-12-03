@@ -186,7 +186,15 @@ function runTone(conclusion: string | null) {
             <div>
               <dt>Requirements check</dt>
               <dd>
-                <span v-if="issue.skipCheck" class="label tone-directive">Skip requirements check</span>
+                <span v-if="issue.fastTrack" class="label tone-directive">Fast track</span>
+                <span v-else-if="issue.skipCheck" class="label tone-directive">Skip requirements check</span>
+                <span v-else class="muted">runs</span>
+              </dd>
+            </div>
+            <div>
+              <dt>AI review</dt>
+              <dd>
+                <span v-if="issue.fastTrack" class="label tone-directive">Fast track</span>
                 <span v-else class="muted">runs</span>
               </dd>
             </div>

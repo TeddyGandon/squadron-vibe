@@ -317,6 +317,7 @@ export function labelsOf(issue: Issue): string[] {
   const labels = issue.otherLabels.filter(isSquadronLabel)
   if (issue.status) labels.unshift(`status:${issue.status}`)
   if (issue.skipCheck) labels.push('directive:skip-requirements-check')
+  if (issue.fastTrack) labels.push('directive:fast-track')
   const model = modelLabel(issue.model)
   if (model) labels.push(model)
   return labels
@@ -722,6 +723,7 @@ function applyLocally(p: Project, change: PendingChange) {
       state: 'open',
       status: null,
       skipCheck: change.labels.includes('directive:skip-requirements-check'),
+      fastTrack: change.labels.includes('directive:fast-track'),
       model: change.labels.map((l) => l.match(/^directive:use-model-(.+)-cost-/)?.[1]).find(Boolean) ?? null,
       otherLabels: [],
       createdAt: Date.now(),
@@ -743,6 +745,8 @@ function applyLocally(p: Project, change: PendingChange) {
     issue.body = change.body
     if (change.add.includes('directive:skip-requirements-check')) issue.skipCheck = true
     if (change.remove.includes('directive:skip-requirements-check')) issue.skipCheck = false
+    if (change.add.includes('directive:fast-track')) issue.fastTrack = true
+    if (change.remove.includes('directive:fast-track')) issue.fastTrack = false
     const added = change.add.map((l) => l.match(/^directive:use-model-(.+)-cost-/)?.[1]).find(Boolean)
     if (added) issue.model = added
     else if (change.remove.some((l) => l.startsWith('directive:use-model-'))) issue.model = null
@@ -919,7 +923,7 @@ export async function addComment(issue: Issue, body: string) {
 /** Saves the issue form of an existing issue. Refused while it has a Squadron status. */
 export async function updateIssue(
   issue: Issue,
-  changes: { title: string; body: string; skipCheck: boolean; model: string | null },
+  changes: { title: string; body: string; skipCheck: boolean; fastTrack: boolean; model: string | null },
 ): Promise<boolean> {
   if (isLocked(issue)) return false
   const p = project.value
@@ -930,6 +934,7 @@ export async function updateIssue(
     creation.body = changes.body
     creation.labels = [
       ...(changes.skipCheck ? ['directive:skip-requirements-check'] : []),
+      ...(changes.fastTrack ? ['directive:fast-track'] : []),
       ...(modelLabel(changes.model) ? [modelLabel(changes.model)!] : []),
     ]
     Object.assign(issue, changes)
@@ -940,6 +945,7 @@ export async function updateIssue(
   const add: string[] = []
   const remove: string[] = []
   if (changes.skipCheck !== issue.skipCheck) (changes.skipCheck ? add : remove).push('directive:skip-requirements-check')
+  if (changes.fastTrack !== issue.fastTrack) (changes.fastTrack ? add : remove).push('directive:fast-track')
   if (changes.model !== issue.model) {
     const oldLabel = modelLabel(issue.model)
     const newLabel = modelLabel(changes.model)
@@ -959,12 +965,14 @@ export async function createIssue(input: {
   values: Record<string, string>
   queue: boolean
   skipCheck: boolean
+  fastTrack: boolean
   model: string | null
 }): Promise<number | null> {
   const p = project.value
   const labels: string[] = []
   if (input.queue && !offline.value) labels.push('status:todo')
   if (input.skipCheck) labels.push('directive:skip-requirements-check')
+  if (input.fastTrack) labels.push('directive:fast-track')
   const model = modelLabel(input.model)
   if (model) labels.push(model)
   const temp = Math.min(0, ...p.issues.map((i) => i.number)) - 1

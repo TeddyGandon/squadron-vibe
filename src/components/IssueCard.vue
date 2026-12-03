@@ -32,13 +32,14 @@ const ordinal = (n: number) => (n === 1 ? 'next' : `${n}${n === 2 ? 'nd' : n ===
     </span>
     <span class="card__title">{{ title }}</span>
 
-    <span v-if="issue.skipCheck || model || issue.pr || retry || returned" class="card__chips">
+    <span v-if="issue.skipCheck || issue.fastTrack || model || issue.pr || retry || returned" class="card__chips">
       <span v-if="returned" class="label tone-coral">needs answers</span>
       <span v-else-if="retry" class="label tone-rose" :title="`Re-apply ${retry}`">Retry: {{ labelText(retry) }}</span>
       <span v-if="issue.pr" class="label tone-agent" :title="`Pull request #${issue.pr.number} (${issue.pr.state})`">
         <svg viewBox="0 0 16 16" width="11" height="11" aria-hidden="true"><path fill="currentColor" d="M1.5 3.25a2.25 2.25 0 1 1 3 2.12v5.26a2.25 2.25 0 1 1-1.5 0V5.37a2.25 2.25 0 0 1-1.5-2.12Zm5.72-.53 2.5-2.5a.75.75 0 0 1 1.06 1.06L9.56 2.5h1.19A2.25 2.25 0 0 1 13 4.75v5.88a2.25 2.25 0 1 1-1.5 0V4.75a.75.75 0 0 0-.75-.75H9.56l1.22 1.22a.75.75 0 1 1-1.06 1.06l-2.5-2.5a.75.75 0 0 1 0-1.06Z" /></svg>
         #{{ issue.pr.number }}<template v-if="issue.pr.agent"> · {{ labelText(`agent:${issue.pr.agent}`) }}</template>
       </span>
+      <span v-if="issue.fastTrack" class="label tone-directive" title="directive:fast-track">Fast track</span>
       <span v-if="issue.skipCheck" class="label tone-directive" title="directive:skip-requirements-check">Skip requirements check</span>
       <span v-if="model" class="label tone-directive" :title="`directive:use-model-${model.id}-cost-${model.cost}`">
         {{ modelName(model.id) }} · <span class="cost" :class="`cost--${model.cost}`">{{ model.cost }} cost</span>

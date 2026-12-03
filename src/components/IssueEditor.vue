@@ -23,6 +23,7 @@ const form = reactive({
   values: props.issue ? parseBody(startTemplateDef, props.issue.body) : ({} as Record<string, string>),
   queue: false,
   skipCheck: props.issue?.skipCheck ?? false,
+  fastTrack: props.issue?.fastTrack ?? false,
   model: props.issue?.model ?? '',
 })
 const initial = JSON.stringify(form)
@@ -67,6 +68,7 @@ const labels = computed(() => {
   if (!editing.value && form.queue && !offline.value) list.push('status:todo')
   else if (editing.value && props.issue!.status) list.push(`status:${props.issue!.status}`)
   if (form.skipCheck) list.push('directive:skip-requirements-check')
+  if (form.fastTrack) list.push('directive:fast-track')
   const model = project.value.models.find((m) => m.id === form.model)
   if (model) list.push(`directive:use-model-${model.id}-cost-${model.cost}`)
   return list
@@ -91,6 +93,7 @@ async function submit() {
         title: form.title.trim(),
         body: body.value,
         skipCheck: form.skipCheck,
+        fastTrack: form.fastTrack,
         model: form.model || null,
       })
       if (!ok) return
@@ -102,6 +105,7 @@ async function submit() {
         values: form.values,
         queue: form.queue && !offline.value,
         skipCheck: form.skipCheck,
+        fastTrack: form.fastTrack,
         model: form.model || null,
       })
       if (number === null) return
@@ -225,6 +229,11 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
               <input v-model="form.skipCheck" type="checkbox" />
               <span class="switch__track" />
               <span><b>Skip requirements check</b><span class="hint">The coder implements it directly.</span></span>
+            </label>
+            <label class="switch">
+              <input v-model="form.fastTrack" type="checkbox" />
+              <span class="switch__track" />
+              <span><b>Fast track</b><span class="hint">For small tasks: no requirements check and no AI review; the tests still gate the merge.</span></span>
             </label>
             <div class="field">
               <label class="field__label" for="editor-model">Model</label>

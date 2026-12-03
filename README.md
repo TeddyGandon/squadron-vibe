@@ -50,7 +50,7 @@ Labels you add with your own token trigger workflows, so queueing an issue here 
 
 ## Labels
 
-The app only shows Squadron's labels, by name: `status:todo` is **Queued**, `status:refinement` **Refinement**, `status:in-progress` **In Progress**, `status:review` **Review**, `status:testing` **Testing**, `status:done` **Done**, `agent:*` **Coder** / **Reviewer** / **Tester**, `directive:skip-requirements-check` **Skip requirements check**, and `directive:use-model-<model>-cost-<tier>` the model's readable name and cost (for example **Claude Sonnet 5 · high cost**). Hovering a label shows its GitHub name. Other labels are not shown.
+The app only shows Squadron's labels, by name: `status:todo` is **Queued**, `status:refinement` **Refinement**, `status:in-progress` **In Progress**, `status:review` **Review**, `status:testing` **Testing**, `status:done` **Done**, `agent:*` **Coder** / **Reviewer** / **Tester**, `directive:skip-requirements-check` **Skip requirements check**, `directive:fast-track` **Fast track**, and `directive:use-model-<model>-cost-<tier>` the model's readable name and cost (for example **Claude Sonnet 5 · high cost**). Hovering a label shows its GitHub name. Other labels are not shown.
 
 ## Options
 

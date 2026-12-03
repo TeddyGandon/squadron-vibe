@@ -78,6 +78,8 @@ export interface Issue {
   state: 'open' | 'closed'
   status: Status | null
   skipCheck: boolean
+  /** `directive:fast-track`: no requirements check and no AI review. */
+  fastTrack: boolean
   model: string | null
   /** Labels other than status and known directives, kept as they are. */
   otherLabels: string[]
