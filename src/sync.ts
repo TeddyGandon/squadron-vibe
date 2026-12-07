@@ -48,6 +48,10 @@ interface GhEvent {
 interface GhRun {
   id: number
   name: string | null
+  /** The event that started it (`issues`, `pull_request`, `workflow_dispatch`...). */
+  event: string
+  /** The run name: `Issue #<n>: <title>` for Squadron runs started by an issue event. */
+  display_title: string | null
   status: string
   conclusion: string | null
   created_at: string
@@ -80,6 +84,20 @@ export interface SyncOptions {
   full?: boolean
 }
 const pages = (limit: number, options: SyncOptions) => (options.full ? Infinity : limit)
+
+/**
+ * Recent workflow runs: 2 pages of 100 (every page on a full sync). Issue events start a run for
+ * every label change, so one page would cover little history.
+ */
+async function fetchRuns(client: Client, base: string, options: SyncOptions): Promise<GhRun[]> {
+  const all: GhRun[] = []
+  for (let page = 1; page <= pages(2, options); page++) {
+    const { workflow_runs } = await client.get<{ workflow_runs: GhRun[] }>(`${base}/actions/runs?per_page=100&page=${page}`)
+    all.push(...workflow_runs)
+    if (workflow_runs.length < 100) break
+  }
+  return all
+}
 
 /** Issue artifacts only exist in this API version. */
 export const ARTIFACTS_API = '2026-03-10'
@@ -282,10 +300,7 @@ export async function syncProject(client: Client, project: Project, options: Syn
     client.paginate<GhComment>(`${base}/issues/comments?sort=created&direction=desc&per_page=100`, pages(5, options)),
     client.paginate<GhEvent>(`${base}/issues/events?per_page=100`, pages(3, options)),
     // Actions read access is optional: without it the Runs tab stays empty.
-    client
-      .get<{ workflow_runs: GhRun[] }>(`${base}/actions/runs?per_page=100`)
-      .then((r) => r.workflow_runs)
-      .catch(() => [] as GhRun[]),
+    fetchRuns(client, base, options).catch(() => [] as GhRun[]),
     fetchModels(client, base, repo.default_branch),
     client
       .get(`${base}/labels/${encodeURIComponent('status:todo')}`)
@@ -364,15 +379,30 @@ export async function syncProject(client: Client, project: Project, options: Syn
     push(issueNumber, { id: e.id, kind: 'event', at: time(e.created_at), body })
   }
 
+  // Runs of an issue: those on its pull request branch, and those an event on the issue started
+  // (named `Issue #<n>: <title>` by Squadron; older runs only carry the issue's title).
+  const issueNumberByTitle = new Map<string, number | null>()
+  for (const i of ghIssues) {
+    if (i.pull_request) continue
+    issueNumberByTitle.set(i.title, issueNumberByTitle.has(i.title) ? null : i.number) // null: ambiguous
+  }
   const runs = new Map<number, Run[]>()
   for (const r of ghRuns) {
-    const issueNumber = Number(r.head_branch?.match(BRANCH)?.[1])
+    // Every label change starts a run; those where no job ran say nothing about the issue.
+    if (r.conclusion === 'skipped') continue
+    const onBranch = Number(r.head_branch?.match(BRANCH)?.[1])
+    const onIssue =
+      r.event === 'issues'
+        ? Number(r.display_title?.match(/^Issue #(\d+): /)?.[1]) || issueNumberByTitle.get(r.display_title ?? '') || 0
+        : 0
+    const issueNumber = onBranch || onIssue
     if (!issueNumber) continue
     const started = time(r.run_started_at ?? r.created_at)
     const list = runs.get(issueNumber) ?? []
     list.push({
       id: r.id,
       name: r.name ?? 'workflow',
+      on: onBranch ? 'pull-request' : 'issue',
       status: r.status,
       conclusion: r.conclusion,
       at: started,

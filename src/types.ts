@@ -63,6 +63,8 @@ export interface PullRequest {
 export interface Run {
   id: number
   name: string
+  /** What started it: an event on the issue, or on its `squadron/issue-<n>` pull request. */
+  on?: 'issue' | 'pull-request'
   status: string
   conclusion: string | null
   at: number

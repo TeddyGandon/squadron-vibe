@@ -253,12 +253,18 @@ function runTone(conclusion: string | null) {
 
       <!-- RUNS -->
       <template v-else>
-        <p class="muted small runs-note">Workflow runs on <code>squadron/issue-{{ issue.number }}</code> (the pull request's agents).</p>
+        <p class="muted small runs-note">
+          Workflow runs started by this issue (queue, requirements check, coder) and by its pull request on
+          <code>squadron/issue-{{ issue.number }}</code> (reviewer, tester, fixes, merge).
+        </p>
         <table v-if="runs.length" class="runs">
           <thead><tr><th>Workflow</th><th>Result</th><th>When</th><th>Took</th></tr></thead>
           <tbody>
             <tr v-for="r in runs" :key="r.id">
-              <td><a :href="r.url" target="_blank" rel="noreferrer">{{ r.name }}</a></td>
+              <td>
+                <a :href="r.url" target="_blank" rel="noreferrer">{{ r.name }}</a>
+                <span v-if="r.on" class="run-on muted">{{ r.on === 'issue' ? 'issue' : issue.pr ? `pull request #${issue.pr.number}` : 'pull request' }}</span>
+              </td>
               <td>
                 <span class="label" :class="`tone-${runTone(r.conclusion)}`">
                   <span class="dot" :class="{ 'dot--live': !r.conclusion }" />{{ (r.conclusion ?? r.status).replace(/_/g, ' ') }}
@@ -339,6 +345,7 @@ function runTone(conclusion: string | null) {
 .title-link { color: inherit; }
 .title-link:hover { color: var(--ice); }
 .runs-note { margin: 0; }
+.run-on { display: block; font-size: 0.72rem; }
 .pr__title b { color: var(--strong); }
 .facts { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem 1rem; margin: 0; }
 .facts dt { font-family: var(--mono); font-size: 0.62rem; letter-spacing: 0.16em; text-transform: uppercase; color: var(--muted); }
