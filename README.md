@@ -17,7 +17,13 @@ npm run screenshots # build and capture screenshots/*.png from the demo data
 
 The desktop app is the same build wrapped in Electron (`electron/main.cjs`): the page has no Node access, links open in the default browser, and only one window runs at a time. Its icon is the Squadron logo (`electron/icon.png`, rendered from `public/mark.svg`). The executable is portable (no installer) and not code-signed, so Windows SmartScreen may ask for confirmation on first launch.
 
-`.github/workflows/release.yml` publishes it: on every push to `main` (each merge), it builds the executable on a Windows runner, tags the commit `v-1`, `v-2`, `v-3`, and so on (the next number after the highest existing `v-<n>` tag), and creates a GitHub release with `Squadron-Vibe-v-<n>.exe` attached. The tag is only created once the build succeeds. GitHub only runs workflows from the repository root's `.github/workflows`, so this applies when this folder is the root of its own repository.
+`.github/workflows/release.yml` publishes it: on every push to `main` (each merge), it builds the executable on a Windows runner, tags the commit `v-1`, `v-2`, `v-3`, and so on (the next number after the highest existing `v-<n>` tag), and creates a GitHub release with `Squadron-Vibe-v-<n>.exe` attached. The build gets the tag and the repository (`SQUADRON_VIBE_TAG`, `SQUADRON_VIBE_REPO`), which the app uses for its build information and update check. The tag is only created once the build succeeds. GitHub only runs workflows from the repository root's `.github/workflows`, so this applies when this folder is the root of its own repository.
+
+## Build information and update banners
+
+- **Build**: the options dialog's footer, and the tooltip of the Squadron Vibe logo, show the release tag and the build date and time (`v-12 · built 7 Dec 2026, 14:05`; `Development build` without a tag). They are set at build time in `vite.config.ts`.
+- **Update available** (blue banner): on start and every 6 hours, the app reads the latest release of `SQUADRON_VIBE_REPO` without a token. A release build compares tag numbers (its own release is published after it is built, so dates would always call it outdated); a build without a tag compares its build date with the release date. The banner links to the release; **Dismiss** hides it until the next release. Local builds check only when `SQUADRON_VIBE_REPO` is set, and demo mode never checks.
+- **Squadron is out of date** (amber banner): after a sync, the app compares the repository's Squadron files (the list that **Squadron Update** copies, read from the template's `.github/workflows/update.yml`) with the template's latest ones, by blob SHA. The template is the `repository:` named in the repository's `update.yml`, else `TeddyGandon/squadron`, and it is read with the repository's token (a fine-grained token can read public repositories). The banner names the differing files and links to the repository's **Squadron Update** workflow. The default branch is checked every 5 minutes (at once on a manual sync), and the files again when it moved, at most once an hour otherwise. A private or unreachable template shows no banner.
 
 ## Connecting a repository
 
@@ -92,6 +98,7 @@ Deep links: `?project=owner/name&issue=42`, `&edit=42` opens the editor, `&new` 
 - `src/sync.ts`: loads a repository and turns API responses into the board's data (statuses, directives, pull requests by branch, Squadron comments by prefix, events, runs, docs, models).
 - `src/store.ts`: app state, stored repositories, periodic refresh, offline mode and pending changes, and every action performed with the API.
 - `src/aiUnits.ts`: the AI Units weights, multipliers, and calculation.
+- `src/updates.ts`: build information, the release check, and the Squadron template comparison.
 - `src/cache.ts`: the IndexedDB cache of each repository's synced data.
 - `src/backup.ts`: export and import of the repositories and preferences.
 - `electron/`: the desktop app's main process and icon.

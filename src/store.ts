@@ -4,8 +4,9 @@ import { clearCache, deleteCache, loadCache, saveCache } from './cache'
 import { DEMO, demoProject } from './demo'
 import { buildBody, templateById, templateFromTitle } from './data/templates'
 import { GitHubError, createClient, repoPath, type Client } from './github'
-import { ARTIFACTS_API, fetchArtifacts, fetchRepo, syncDocs, syncProject, syncTimeline, toIssue, type GhIssue, type SyncOptions } from './sync'
+import { ARTIFACTS_API, fetchArtifacts, fetchHead, fetchRepo, syncDocs, syncProject, syncTimeline, toIssue, type GhIssue, type SyncOptions } from './sync'
 import type { ActiveStatus, Issue, Project, Status, TemplateId } from './types'
+import { checkTemplate } from './updates'
 import { isSquadronLabel } from './utils'
 
 // App state and every action, performed with the GitHub API using each repository's token.
@@ -78,6 +79,7 @@ function newProject(saved: SavedRepo): Project {
     docsSync: { head: null, checkedAt: null },
     commitsSync: { head: null, checkedAt: null },
     setupMissing: false,
+    templateStatus: null,
     sync: { state: 'loading', error: null, at: null },
   }
 }
@@ -407,6 +409,8 @@ const PART_FRESH_MS = 15_000
 const PART_POLL_MS = 60_000
 /** Coming back to the tab syncs at once if the last sync is older than this. */
 const STALE_ON_RETURN_MS = 10_000
+/** How often the default branch head is checked for the template comparison (see updates.ts). */
+const TEMPLATE_HEAD_MS = 5 * 60_000
 
 const inflight = new Map<string, Promise<void>>()
 const followUps = new Map<string, Promise<void>>()
@@ -469,6 +473,7 @@ export function refresh(p: Project | undefined = project.value, reason: Reason =
       keepCreated(p)
       reapplyPending(p)
       cacheProject(p)
+      void refreshTemplate(p, reason === 'user')
     } catch (error) {
       if (isNetworkError(error)) state.connectionLost = true
       if (p === project.value) failures++
@@ -480,6 +485,26 @@ export function refresh(p: Project | undefined = project.value, reason: Reason =
     // Anything the user started pushes the next poll back.
     if (p === project.value && reason === 'user') schedulePoll()
   })
+}
+
+/** When each repository's default branch head was last checked for the template comparison. */
+const templateHeadAt = new Map<string, number>()
+
+/**
+ * Checks, in the background, whether the repository's Squadron files differ from the template
+ * (the "Squadron Update" banner). The head is checked every 5 minutes, or at once when the user
+ * syncs; the files are compared again when the head moved, and at most once an hour otherwise.
+ */
+async function refreshTemplate(p: Project, now: boolean) {
+  if (DEMO || offline.value) return
+  if (!now && Date.now() - (templateHeadAt.get(p.id) ?? 0) < TEMPLATE_HEAD_MS) return
+  templateHeadAt.set(p.id, Date.now())
+  try {
+    const c = client(p)
+    await checkTemplate(c, p, await fetchHead(c, p))
+  } catch {
+    // Best effort: the board does not depend on it.
+  }
 }
 
 /**

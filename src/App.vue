@@ -15,6 +15,7 @@ import TopBar from './components/TopBar.vue'
 import Snowfall from './components/Snowfall.vue'
 import { DEMO } from './demo'
 import { openEditor, pending, project, refreshScreen, removeProject, selectedIssue, state } from './store'
+import { BUILD, dismissRelease, formatDateTime, updates, watchReleases } from './updates'
 import { timeAgo } from './utils'
 
 const hasProject = computed(() => state.projects.length > 0)
@@ -31,6 +32,19 @@ watch(editedIssue, (issue) => {
 })
 
 const docPath = ref<string | null>(null)
+
+// A newer Squadron Vibe release than this build (checked every 6 hours; not in demo mode).
+if (!DEMO) watchReleases()
+const release = computed(() => (updates.release && updates.release.tag !== updates.dismissed ? updates.release : null))
+const thisBuild = computed(() => (BUILD.tag ? `${BUILD.tag}, built ${formatDateTime(BUILD.time)}` : `built ${formatDateTime(BUILD.time)}`))
+
+// The repository's Squadron files differ from the template: Squadron Update must run.
+const outdated = computed(() => (hasProject.value ? project.value.templateStatus?.outdated ?? [] : []))
+const outdatedNames = computed(() => {
+  const names = outdated.value.map((path) => path.split('/').pop())
+  return names.length > 4 ? `${names.slice(0, 4).join(', ')}, and ${names.length - 4} more` : names.join(', ')
+})
+const outdatedWorkflows = computed(() => outdated.value.some((path) => path.startsWith('.github/workflows/')))
 
 function onKey(event: KeyboardEvent) {
   if (!hasProject.value || state.editor || state.addingRepo || state.editingToken || state.options) return
@@ -94,11 +108,33 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
   <div class="grid-bg" aria-hidden="true" />
   <Snowfall v-if="state.theme === 'christmas'" />
 
-  <OnboardingView v-if="!hasProject" />
+  <template v-if="!hasProject">
+    <p v-if="release" class="banner banner--floating tone-sky" role="status">
+      <b>Update available:</b> Squadron Vibe {{ release.tag }} was released {{ formatDateTime(release.publishedAt) }}. This app is
+      {{ thisBuild }}.
+      <a class="banner__action" :href="release.url" target="_blank" rel="noopener">Download {{ release.tag }}</a>
+      <button class="banner__action" type="button" @click="dismissRelease">Dismiss</button>
+    </p>
+    <OnboardingView />
+  </template>
 
   <template v-else>
     <div class="shell" :inert="!!state.editor">
       <TopBar />
+
+      <p v-if="release" class="banner tone-sky" role="status">
+        <b>Update available:</b> Squadron Vibe {{ release.tag }} was released {{ formatDateTime(release.publishedAt) }}. This app is
+        {{ thisBuild }}.
+        <a class="banner__action" :href="release.url" target="_blank" rel="noopener">Download {{ release.tag }}</a>
+        <button class="banner__action" type="button" @click="dismissRelease">Dismiss</button>
+      </p>
+      <p v-if="outdated.length && !project.setupMissing" class="banner tone-amber" role="status">
+        <b>Squadron is out of date in {{ project.id }}:</b>
+        {{ outdated.length }} {{ outdated.length === 1 ? 'file differs' : 'files differ' }} from the latest Squadron template
+        ({{ outdatedNames }}){{ outdatedWorkflows ? ', workflows included' : '' }}. Run <b>Actions → Squadron Update</b> in the
+        repository to get the latest workflows.
+        <a class="banner__action" :href="`${project.url}/actions/workflows/update.yml`" target="_blank" rel="noopener">Open Squadron Update</a>
+      </p>
 
       <p v-if="(state.workOffline || state.connectionLost) && project.sync.at" class="banner tone-amber">
         <b>{{ state.workOffline ? 'Working offline.' : 'Connection lost.' }}</b>
@@ -175,6 +211,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 .workspace__board { flex: 1; min-width: 0; }
 .banner { margin: 12px var(--gutter) 0; padding: 0.6rem 0.95rem; border-radius: var(--radius); border: 1px solid; font-size: 0.85rem; }
 .banner b { color: var(--strong); }
+.banner--floating { position: relative; z-index: 5; }
 .banner__action { margin-left: 0.4rem; padding: 0; border: none; background: none; color: inherit; font-weight: 700; text-decoration: underline; cursor: pointer; }
 .state { flex: 1; display: grid; place-content: center; justify-items: center; gap: 0.8rem; padding: 2rem var(--gutter); text-align: center; color: var(--muted); }
 .state b { color: var(--strong); }

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { isLoading, openEditor, pending, prefetch, project, refreshScreen, removeProject, selectProject, state } from '../store'
+import { buildLabel } from '../updates'
 import { MARK_URL, timeAgo } from '../utils'
 
 // Re-renders the "synced … ago" text every 10 seconds.
@@ -43,7 +44,7 @@ function remove() {
 <template>
   <header class="topbar">
     <div class="topbar__inner">
-      <a class="brand" href="#" @click.prevent="state.selected = null">
+      <a class="brand" href="#" :title="`Squadron Vibe ${buildLabel()}`" @click.prevent="state.selected = null">
         <img :src="MARK_URL" alt="" width="30" height="26" />
         <span>SQUADRON</span>
         <span class="brand__name gradient-text">VIBE</span>

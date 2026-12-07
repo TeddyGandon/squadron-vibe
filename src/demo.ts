@@ -630,6 +630,7 @@ export function demoProject(): Project {
     docsSync: { head, checkedAt: Date.now() },
     commitsSync: { head, checkedAt: Date.now() },
     setupMissing: false,
+    templateStatus: null,
     sync: { state: 'ready', error: null, at: ago(0.3) },
   }
 }

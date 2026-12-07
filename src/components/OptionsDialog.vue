@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { createSettings, downloadSettings, importPlan, preferenceNames, readSettings, repoId, restoreSettings, type SettingsFile } from '../backup'
 import { DEMO } from '../demo'
+import { BUILD, buildLabel } from '../updates'
 import { monthBudget, offline, pending, resetEverything, state, syncAll, type Theme } from '../store'
 
 const dialog = ref<HTMLDialogElement>()
@@ -333,6 +334,10 @@ const THEMES: { id: Theme; name: string; description: string; snow?: boolean; co
         </section>
         </div>
       </div>
+      <footer class="dialog__foot">
+        <span>Squadron Vibe {{ buildLabel() }}</span>
+        <a v-if="BUILD.repo" :href="`https://github.com/${BUILD.repo}/releases`" target="_blank" rel="noopener">Releases</a>
+      </footer>
     </div>
   </dialog>
 </template>
@@ -344,6 +349,7 @@ const THEMES: { id: Theme; name: string; description: string; snow?: boolean; co
 .dialog__head { display: flex; justify-content: space-between; gap: 1rem; padding: 1.3rem 1.5rem 0.8rem; }
 .dialog__head h2 { font-size: 1.6rem; font-weight: 900; letter-spacing: -0.03em; margin-top: 0.35rem; }
 .dialog__body { overflow-y: auto; padding: 1.2rem 1.5rem 1.5rem; min-height: min(420px, 60vh); }
+.dialog__foot { display: flex; justify-content: space-between; gap: 1rem; padding: 0.7rem 1.5rem; border-top: 1px solid var(--line); color: var(--muted); font-family: var(--mono); font-size: 0.7rem; letter-spacing: 0.04em; }
 .panel { display: grid; align-content: start; gap: 1.6rem; }
 
 .tabs { display: flex; flex-wrap: wrap; gap: 0.2rem; padding: 0 1.5rem; border-bottom: 1px solid var(--line); }

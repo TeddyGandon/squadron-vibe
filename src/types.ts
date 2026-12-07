@@ -174,6 +174,16 @@ export interface PartSync {
   checkedAt: number | null
 }
 
+export interface TemplateStatus {
+  /** The template repository the files were compared with (owner/name). */
+  template: string
+  /** Squadron files that differ from the template or are missing, workflows first. */
+  outdated: string[]
+  checkedAt: number
+  /** The repository's default branch head the check was made on. */
+  head: string
+}
+
 export interface Project {
   id: string
   owner: string
@@ -193,5 +203,7 @@ export interface Project {
   commitsSync: PartSync
   /** Squadron Setup has not run: the status:todo label is missing. */
   setupMissing: boolean
+  /** How the repository's Squadron files compare with the template (null: not checked yet). */
+  templateStatus: TemplateStatus | null
   sync: { state: 'loading' | 'ready' | 'error'; error: string | null; at: number | null }
 }
